@@ -124,7 +124,8 @@ def end_to_end_eval(pipeline: RAGPipeline) -> dict:
         a = pipeline.answer(item["question"])
         should.append(False); did.append(a.refused)
         if not a.refused:
-            correct.append(keywords_present(a.answer, item.get("answer_keywords", [])))
+            if item.get("answer_keywords"):
+                correct.append(keywords_present(a.answer, item["answer_keywords"]))
             status[a.citation_report.status] = status.get(a.citation_report.status, 0) + 1
             for c in a.citations:
                 cite_total += 1
@@ -175,7 +176,10 @@ def chunk_stats(chunks) -> dict:
     }
 
 
-def chunk_sweep(reranker, configs=((80, 15), (150, 30), (250, 50), (400, 80), (900, 150))) -> list[dict]:
+DEFAULT_SWEEP = ((300, 50), (600, 100), (900, 150), (1200, 200), (1800, 300))
+
+
+def chunk_sweep(reranker, configs=DEFAULT_SWEEP) -> list[dict]:
     """Rebuild in-memory indexes at each (chunk_size, overlap) and re-run retrieval.
     Gold labels are section-level, so they stay valid when chunk boundaries move."""
     from src.rag.bm25_store import BM25Store
@@ -306,6 +310,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--retrieval-only", action="store_true", help="skip generation (fast)")
     ap.add_argument("--chunk-sweep", action="store_true", help="rebuild at several chunk sizes")
+    ap.add_argument("--sweep-sizes", default="", help="e.g. 300:50,900:150 (size:overlap, characters)")
     args = ap.parse_args()
 
     OUT.mkdir(parents=True, exist_ok=True)
@@ -323,7 +328,8 @@ def main() -> None:
     chunks = idx.bm25.chunks if hasattr(idx, "bm25") else []
     res["chunks"] = chunk_stats(chunks) if chunks else {"note": "chunk stats need STORE_BACKEND=local"}
     if args.chunk_sweep:
-        print("Chunk-size sweep ...");  res["chunk_sweep"] = chunk_sweep(retriever.reranker)
+        sizes = tuple(tuple(int(x) for x in p.split(":")) for p in args.sweep_sizes.split(",") if p) or DEFAULT_SWEEP
+        print("Chunk-size sweep ...");  res["chunk_sweep"] = chunk_sweep(retriever.reranker, sizes)
     print("Threshold sweep ...");   res["threshold"] = sweep_eval(retriever)
     pipeline = RAGPipeline(retriever=retriever, logger=logger)
     if not args.retrieval_only:

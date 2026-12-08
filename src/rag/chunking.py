@@ -72,14 +72,19 @@ def boilerplate_lines(pages: list[PageText], min_frac: float = 0.03, min_pages: 
 
 def _looks_like_furniture(line: str) -> bool:
     """Repeated lines worth removing: not bare words like 'Exercises'/'Figure' that are
-    real content markers, but long header/footer strings or page-number-ish lines."""
-    return len(line) >= 25 or bool(re.fullmatch(r"[#\s./–-]+", line))
+    real content markers, but long header/footer strings, page-number-ish lines, and
+    numbered titles that repeat on many pages (chapter running heads like '#. RECURSION')."""
+    return (len(line) >= 25 or bool(re.fullmatch(r"[#\s./–-]+", line))
+            or bool(re.match(r"^#(\.#)*\.?\s+[A-Z]", line)))
+
+
+_RUNNING_HEAD = re.compile(r"^\s*\d{1,3}(?:\.\d{1,3})*\.?\s+[A-Z].{2,90}?\s+\d{1,4}\s*$")
 
 
 def heading_of(line: str) -> str | None:
     """Return a section label if `line` is a heading, else None."""
     s = line.strip()
-    if not s or len(s) > 110:
+    if not s or len(s) > 110 or _RUNNING_HEAD.match(s):   # "8.4 Double descent 129" = page header
         return None
     m = NUMBERED_HEADING.match(s)
     if m:
@@ -129,7 +134,7 @@ def chunk_pages(pages: list[PageText], chunk_size: int, chunk_overlap: int) -> l
     for pg in cleaned:
         for raw in pg.text.splitlines():
             line = raw.strip()
-            if not line or _norm(line) in furniture:
+            if not line or _norm(line) in furniture or _RUNNING_HEAD.match(line):
                 continue
             label = heading_of(line)
             if label and label != current_label:

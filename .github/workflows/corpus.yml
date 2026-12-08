@@ -28,4 +28,9 @@ jobs:
       - run: python -m scripts.download_corpus
       - run: cat data/raw/MANIFEST.json
       - run: python -m scripts.inspect_corpus
-      - run: python -m scripts.label_gold
+      - run: python -m src.rag.cli build
+      - run: python -m eval.evaluate --retrieval-only --chunk-sweep
+      - run: cat eval/results/latest.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: corpus-eval, path: eval/results/latest.*}

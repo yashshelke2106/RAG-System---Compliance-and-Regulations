@@ -10,7 +10,15 @@
         "universal approximation theorem"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Understanding-Deep-Learning.pdf",
+          "pages": [
+            43,
+            44
+          ]
+        }
+      ]
     },
     {
       "id": "ai-02",
@@ -22,7 +30,16 @@
         "moment"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Understanding-Deep-Learning.pdf",
+          "pages": [
+            102,
+            103,
+            104
+          ]
+        }
+      ]
     },
     {
       "id": "ai-03",
@@ -33,7 +50,16 @@
         "shattered gradients"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Understanding-Deep-Learning.pdf",
+          "pages": [
+            201,
+            202,
+            203
+          ]
+        }
+      ]
     },
     {
       "id": "ai-04",
@@ -44,7 +70,15 @@
         "batch normalization"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Understanding-Deep-Learning.pdf",
+          "pages": [
+            207,
+            208
+          ]
+        }
+      ]
     },
     {
       "id": "ai-05",
@@ -55,7 +89,15 @@
         "dropout"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Understanding-Deep-Learning.pdf",
+          "pages": [
+            162,
+            163
+          ]
+        }
+      ]
     },
     {
       "id": "ai-06",
@@ -66,7 +108,16 @@
         "double descent"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Understanding-Deep-Learning.pdf",
+          "pages": [
+            143,
+            144,
+            145
+          ]
+        }
+      ]
     },
     {
       "id": "ai-07",
@@ -79,7 +130,16 @@
         "keys"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Understanding-Deep-Learning.pdf",
+          "pages": [
+            223,
+            224,
+            225
+          ]
+        }
+      ]
     },
     {
       "id": "ai-08",
@@ -90,7 +150,16 @@
         "he initialization"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Understanding-Deep-Learning.pdf",
+          "pages": [
+            124,
+            125,
+            206
+          ]
+        }
+      ]
     },
     {
       "id": "ai-09",
@@ -101,7 +170,14 @@
         "reparameterization trick"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Understanding-Deep-Learning.pdf",
+          "pages": [
+            353
+          ]
+        }
+      ]
     },
     {
       "id": "ai-10",
@@ -113,7 +189,15 @@
         "discriminator"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Understanding-Deep-Learning.pdf",
+          "pages": [
+            290,
+            291
+          ]
+        }
+      ]
     },
     {
       "id": "ai-11",
@@ -125,7 +209,15 @@
         "forward process"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Understanding-Deep-Learning.pdf",
+          "pages": [
+            364,
+            365
+          ]
+        }
+      ]
     },
     {
       "id": "ai-12",
@@ -136,7 +228,16 @@
         "exploding gradient"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Understanding-Deep-Learning.pdf",
+          "pages": [
+            122,
+            123,
+            124
+          ]
+        }
+      ]
     },
     {
       "id": "dsa-01",
@@ -147,7 +248,16 @@
         "tower of hanoi"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Algorithms-Erickson.pdf",
+          "pages": [
+            42,
+            43,
+            44
+          ]
+        }
+      ]
     },
     {
       "id": "dsa-02",
@@ -157,8 +267,19 @@
       "anchors": [
         "karatsuba"
       ],
-      "answer_keywords": [],
-      "gold": []
+      "answer_keywords": [
+        "lg 3"
+      ],
+      "gold": [
+        {
+          "doc": "Algorithms-Erickson.pdf",
+          "pages": [
+            58,
+            59,
+            60
+          ]
+        }
+      ]
     },
     {
       "id": "dsa-03",
@@ -169,7 +290,18 @@
         "edit distance"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Algorithms-Erickson.pdf",
+          "pages": [
+            129,
+            130,
+            131,
+            132,
+            133
+          ]
+        }
+      ]
     },
     {
       "id": "dsa-04",
@@ -180,7 +312,16 @@
         "queens"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Algorithms-Erickson.pdf",
+          "pages": [
+            89,
+            90,
+            91
+          ]
+        }
+      ]
     },
     {
       "id": "dsa-05",
@@ -191,7 +332,18 @@
         "huffman"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Algorithms-Erickson.pdf",
+          "pages": [
+            184,
+            185,
+            186,
+            187,
+            188
+          ]
+        }
+      ]
     },
     {
       "id": "dsa-06",
@@ -202,7 +354,16 @@
         "topological"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Algorithms-Erickson.pdf",
+          "pages": [
+            250,
+            251,
+            252
+          ]
+        }
+      ]
     },
     {
       "id": "dsa-07",
@@ -213,7 +374,18 @@
         "dijkstra"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Algorithms-Erickson.pdf",
+          "pages": [
+            302,
+            303,
+            304,
+            305,
+            306
+          ]
+        }
+      ]
     },
     {
       "id": "dsa-08",
@@ -225,7 +397,17 @@
         "ford"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Algorithms-Erickson.pdf",
+          "pages": [
+            307,
+            308,
+            309,
+            310
+          ]
+        }
+      ]
     },
     {
       "id": "dsa-09",
@@ -237,7 +419,16 @@
         "warshall"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Algorithms-Erickson.pdf",
+          "pages": [
+            336,
+            337,
+            338
+          ]
+        }
+      ]
     },
     {
       "id": "dsa-10",
@@ -248,7 +439,17 @@
         "mincut theorem"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Algorithms-Erickson.pdf",
+          "pages": [
+            348,
+            349,
+            350,
+            351
+          ]
+        }
+      ]
     },
     {
       "id": "dsa-11",
@@ -260,7 +461,15 @@
         "levin"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Algorithms-Erickson.pdf",
+          "pages": [
+            401,
+            402
+          ]
+        }
+      ]
     },
     {
       "id": "dsa-12",
@@ -271,7 +480,15 @@
         "kruskal"
       ],
       "answer_keywords": [],
-      "gold": []
+      "gold": [
+        {
+          "doc": "Algorithms-Erickson.pdf",
+          "pages": [
+            284,
+            285
+          ]
+        }
+      ]
     },
     {
       "id": "kyc-01",
@@ -282,8 +499,18 @@
         "currency transaction report",
         "10,000"
       ],
-      "answer_keywords": [],
-      "gold": [],
+      "answer_keywords": [
+        "10,000"
+      ],
+      "gold": [
+        {
+          "doc": "KYC-AML-Compendium.pdf",
+          "pages": [
+            86,
+            87
+          ]
+        }
+      ],
       "page_range": [
         1,
         442
@@ -298,8 +525,17 @@
         "30 calendar days",
         "initial detection"
       ],
-      "answer_keywords": [],
-      "gold": [],
+      "answer_keywords": [
+        "30"
+      ],
+      "gold": [
+        {
+          "doc": "KYC-AML-Compendium.pdf",
+          "pages": [
+            75
+          ]
+        }
+      ],
       "page_range": [
         1,
         442
@@ -314,7 +550,14 @@
         "safe harbor"
       ],
       "answer_keywords": [],
-      "gold": [],
+      "gold": [
+        {
+          "doc": "KYC-AML-Compendium.pdf",
+          "pages": [
+            66
+          ]
+        }
+      ],
       "page_range": [
         1,
         442
@@ -330,7 +573,16 @@
         "minimum"
       ],
       "answer_keywords": [],
-      "gold": [],
+      "gold": [
+        {
+          "doc": "KYC-AML-Compendium.pdf",
+          "pages": [
+            52,
+            53,
+            54
+          ]
+        }
+      ],
       "page_range": [
         1,
         442
@@ -345,8 +597,17 @@
         "20 years",
         "500,000"
       ],
-      "answer_keywords": [],
-      "gold": [],
+      "answer_keywords": [
+        "20 years"
+      ],
+      "gold": [
+        {
+          "doc": "KYC-AML-Compendium.pdf",
+          "pages": [
+            14
+          ]
+        }
+      ],
       "page_range": [
         1,
         442
@@ -361,7 +622,15 @@
         "cash-intensive businesses"
       ],
       "answer_keywords": [],
-      "gold": [],
+      "gold": [
+        {
+          "doc": "KYC-AML-Compendium.pdf",
+          "pages": [
+            327,
+            328
+          ]
+        }
+      ],
       "page_range": [
         1,
         442
@@ -377,7 +646,16 @@
         "blocked"
       ],
       "answer_keywords": [],
-      "gold": [],
+      "gold": [
+        {
+          "doc": "KYC-AML-Compendium.pdf",
+          "pages": [
+            148,
+            149,
+            150
+          ]
+        }
+      ],
       "page_range": [
         1,
         442
@@ -393,7 +671,15 @@
         "occasional transactions"
       ],
       "answer_keywords": [],
-      "gold": [],
+      "gold": [
+        {
+          "doc": "KYC-AML-Compendium.pdf",
+          "pages": [
+            457,
+            509
+          ]
+        }
+      ],
       "page_range": [
         443,
         590
@@ -409,7 +695,14 @@
         "source of wealth"
       ],
       "answer_keywords": [],
-      "gold": [],
+      "gold": [
+        {
+          "doc": "KYC-AML-Compendium.pdf",
+          "pages": [
+            459
+          ]
+        }
+      ],
       "page_range": [
         443,
         590
@@ -425,7 +718,16 @@
         "originator information"
       ],
       "answer_keywords": [],
-      "gold": [],
+      "gold": [
+        {
+          "doc": "KYC-AML-Compendium.pdf",
+          "pages": [
+            460,
+            524,
+            525
+          ]
+        }
+      ],
       "page_range": [
         443,
         590
@@ -440,8 +742,17 @@
         "periodic updation",
         "two years"
       ],
-      "answer_keywords": [],
-      "gold": [],
+      "answer_keywords": [
+        "two years"
+      ],
+      "gold": [
+        {
+          "doc": "KYC-AML-Compendium.pdf",
+          "pages": [
+            615
+          ]
+        }
+      ],
       "page_range": [
         591,
         653
@@ -456,7 +767,14 @@
         "central kyc records registry"
       ],
       "answer_keywords": [],
-      "gold": [],
+      "gold": [
+        {
+          "doc": "KYC-AML-Compendium.pdf",
+          "pages": [
+            594
+          ]
+        }
+      ],
       "page_range": [
         591,
         653
@@ -471,7 +789,14 @@
         "officially valid document"
       ],
       "answer_keywords": [],
-      "gold": [],
+      "gold": [
+        {
+          "doc": "KYC-AML-Compendium.pdf",
+          "pages": [
+            596
+          ]
+        }
+      ],
       "page_range": [
         591,
         653

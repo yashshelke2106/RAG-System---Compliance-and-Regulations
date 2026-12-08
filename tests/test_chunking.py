@@ -52,3 +52,11 @@ def test_running_headers_removed():
     assert any("FFIEC" in line for line in boilerplate_lines(pages))
     chunks = chunk_pages(pages, 900, 100)
     assert all("Examination Manual" not in c["text"] for c in chunks)
+
+
+def test_running_heads_are_not_headings():
+    assert heading_of("8.4 Double descent 129") is None
+    names = [f"Topic {chr(65 + i)}{chr(97 + i)}" for i in range(29)]       # distinct real titles
+    pages = [PageText(i, f"3. DYNAMIC PROGRAMMING\n3.{i} {names[i - 1]}\nBody text {i}.") for i in range(1, 30)]
+    labels = {c["section"] for c in chunk_pages(pages, 900, 100)}
+    assert "§3" not in labels and "§3.5" in labels
