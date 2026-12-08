@@ -51,7 +51,7 @@ def index():
 @pytest.fixture(scope="module")
 def data_dir(tmp_path_factory):
     d = tmp_path_factory.mktemp("raw")
-    for f in (ROOT / "data" / "raw").glob("*.pdf"):
+    for f in (ROOT / "tests" / "fixtures" / "sample_pdfs").glob("*.pdf"):
         shutil.copy(f, d / f.name)
     return d
 

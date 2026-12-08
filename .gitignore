@@ -28,3 +28,7 @@ Thumbs.db
 
 # Eval run logs (keep latest.md / latest.json)
 eval/results/eval_queries.jsonl
+
+# Large evaluation corpus: downloaded by scripts/download_corpus.py, never committed
+data/raw/*.pdf
+data/raw/*.PDF
