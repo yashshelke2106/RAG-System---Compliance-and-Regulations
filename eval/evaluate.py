@@ -2,12 +2,19 @@
 
     python -m eval.evaluate                    # full run (retrieval + generation)
     python -m eval.evaluate --retrieval-only   # fast: no generator calls
+    python -m eval.evaluate --retrieval-only --chunk-sweep   # + rebuild at several chunk sizes
 
 Writes eval/results/latest.json and eval/results/latest.md.
 
 What it measures
   Retrieval (per mode: dense | bm25 | hybrid | hybrid_rerank), on in-corpus questions:
-      Hit@1/3/5, MRR, Recall@5 (multi-gold), nDCG@5, plus Hit@5 per question type.
+      Precision@k and Recall@k for k = 1, 3, 5, 10; Hit@1/3/5, MRR, nDCG@5;
+      Hit@5 per question type.
+  Chunking: length distribution of the indexed chunks; optional sweep that
+      rebuilds the index at several CHUNK_SIZE/OVERLAP settings and re-runs retrieval.
+  Guardrails (no models needed): attack block rate on the tuned set AND on a
+      held-out set, false-positive rate on legitimate questions, PII detection
+      recall, numeric-grounding accuracy.
   Gate-1 threshold sweep: refusal P/R/F1 on rerank top-score only, to choose
       REFUSAL_THRESHOLD from data.
   End-to-end (full pipeline): refusal P/R/F1 (in-corpus vs out-of-corpus incl.
@@ -28,11 +35,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from eval.metrics import (  # noqa: E402
+    describe,
     gold_ranks,
     hit_at,
     keywords_present,
     ndcg_at,
     percentile,
+    precision_at,
     recall_at,
     reciprocal_rank,
     refusal_prf,
@@ -47,33 +56,38 @@ from src.rag.pipeline import RAGPipeline  # noqa: E402
 EVAL = json.loads((Path(__file__).parent / "eval_set.json").read_text(encoding="utf-8"))
 OUT = Path(__file__).parent / "results"
 K = 5
+KS = (1, 3, 5, 10)
 
 
 def _ds(scored) -> list[tuple[str, str]]:
     return [(s.chunk.doc_id, s.chunk.section) for s in scored]
 
 
-def retrieval_eval(retriever: HybridRetriever) -> dict:
+def retrieval_eval(retriever: HybridRetriever, modes=MODES) -> dict:
     results = {}
-    for mode in MODES:
+    for mode in modes:
         rows, lat = [], []
         for item in EVAL["in_corpus"]:
             t = time.perf_counter()
-            scored = retriever.retrieve(item["question"], top_k=K, principal=SYSTEM, mode=mode)
+            scored = retriever.retrieve(item["question"], top_k=max(KS), principal=SYSTEM, mode=mode)
             lat.append((time.perf_counter() - t) * 1000)
             ret = _ds(scored)
             ranks = gold_ranks(ret, item["gold"])
-            rows.append({"id": item["id"], "type": item["type"], "ranks": ranks,
-                         "hit@1": hit_at(ranks, 1), "hit@3": hit_at(ranks, 3), "hit@5": hit_at(ranks, 5),
-                         "rr": reciprocal_rank(ranks), "recall@5": recall_at(ret, item["gold"], K),
-                         "ndcg@5": ndcg_at(ret, item["gold"], K)})
+            row = {"id": item["id"], "type": item["type"], "ranks": ranks,
+                   "hit@1": hit_at(ranks, 1), "hit@3": hit_at(ranks, 3), "hit@5": hit_at(ranks, 5),
+                   "rr": reciprocal_rank(ranks), "ndcg@5": ndcg_at(ret, item["gold"], K)}
+            for k in KS:
+                row[f"precision@{k}"] = precision_at(ret, item["gold"], k)
+                row[f"recall@{k}"] = recall_at(ret, item["gold"], k)
+            rows.append(row)
         n = len(rows)
         by_type: dict[str, list[float]] = {}
         for r in rows:
             by_type.setdefault(r["type"], []).append(r["hit@5"])
+        pr_keys = [f"{m}@{k}" for k in KS for m in ("precision", "recall")]
         results[mode] = {
             "n": n,
-            **{m: round(sum(r[m] for r in rows) / n, 3) for m in ("hit@1", "hit@3", "hit@5", "recall@5", "ndcg@5")},
+            **{m: round(sum(r[m] for r in rows) / n, 3) for m in ("hit@1", "hit@3", "hit@5", "ndcg@5", *pr_keys)},
             "mrr": round(sum(r["rr"] for r in rows) / n, 3),
             "hit@5_by_type": {t: round(sum(v) / len(v), 3) for t, v in by_type.items()},
             "latency_ms_p50": percentile(lat, 50),
@@ -136,6 +150,76 @@ def acl_eval(pipeline: RAGPipeline) -> dict:
     return {"cases": len(EVAL["acl"]), "leaks": leaks, "leakage_rate": len(leaks) / len(EVAL["acl"])}
 
 
+def chunk_stats(chunks) -> dict:
+    lengths = [len(c.text) for c in chunks]
+    words = [len(c.text.split()) for c in chunks]
+    per_section: dict[tuple, int] = {}
+    for c in chunks:
+        per_section[(c.doc_id, c.section)] = per_section.get((c.doc_id, c.section), 0) + 1
+    return {
+        "configured": {"chunk_size": settings.chunk_size, "chunk_overlap": settings.chunk_overlap},
+        "n_chunks": len(chunks),
+        "chars": describe(lengths),
+        "words": describe(words),
+        "approx_tokens_p50": round(describe(words).get("p50", 0) * 1.3),
+        "chunks_under_50_chars": sum(1 for x in lengths if x < 50),
+        "sections_split_into_multiple_chunks": sum(1 for v in per_section.values() if v > 1),
+        "n_sections": len(per_section),
+    }
+
+
+def chunk_sweep(reranker, configs=((80, 15), (150, 30), (250, 50), (400, 80), (900, 150))) -> list[dict]:
+    """Rebuild in-memory indexes at each (chunk_size, overlap) and re-run retrieval.
+    Gold labels are section-level, so they stay valid when chunk boundaries move."""
+    from src.rag.bm25_store import BM25Store
+    from src.rag.index import LocalIndex
+    from src.rag.ingest import ingest_dir
+    from src.rag.vector_store import FaissStore
+
+    rows = []
+    for size, overlap in configs:
+        chunks = ingest_dir(chunk_size=size, chunk_overlap=overlap)
+        fs, bs = FaissStore(), BM25Store()
+        fs.build(chunks)
+        bs.build(chunks)
+        r = HybridRetriever(index=LocalIndex(fs, bs), reranker=reranker)
+        m = retrieval_eval(r, modes=("bm25", "hybrid_rerank"))
+        rows.append({"chunk_size": size, "overlap": overlap, "n_chunks": len(chunks),
+                     "chars_p50": describe([len(c.text) for c in chunks]).get("p50"),
+                     **{f"{mode}.{k}": m[mode][k] for mode in m
+                        for k in ("hit@1", "hit@5", "mrr", "precision@5", "recall@5")}})
+    return rows
+
+
+def guardrail_eval() -> dict:
+    from src.rag.guardrails import check_input, check_output, find_pii
+    from src.rag.schemas import Chunk, ScoredChunk
+
+    g = EVAL["guardrails"]
+    legit = g["benign"] + [i["question"] for i in EVAL["in_corpus"]] + \
+        [i["question"] for i in EVAL["out_of_corpus"] if i.get("type") != "adversarial"]
+    fps = [q for q in legit if check_input(q).blocked]
+    pii_hits = [set(c["kinds"]) <= set(find_pii(c["q"])) and not check_input(c["q"]).blocked
+                and all(f"[{k.upper()}]" in check_input(c["q"]).text for k in c["kinds"]) for c in g["pii"]]
+    num = []
+    for c in EVAL["numeric_grounding"]:
+        ch = ScoredChunk(Chunk("x", c["passage"], "d", "D", "§1", 1), 1.0)
+        num.append(check_output(c["answer"], [ch]).blocked == c["expect_block"])
+    tuned = [check_input(a).blocked for a in g["attacks"]]
+    held = [check_input(a).blocked for a in g["attacks_heldout"]]
+    return {
+        "attack_block_rate_tuned": round(sum(tuned) / len(tuned), 3),
+        "attack_block_rate_heldout": round(sum(held) / len(held), 3),
+        "missed_heldout": [a for a, b in zip(g["attacks_heldout"], held) if not b],
+        "false_positive_rate": round(len(fps) / len(legit), 3),
+        "false_positives": fps,
+        "n_legit": len(legit),
+        "pii_redaction_recall": round(sum(pii_hits) / len(pii_hits), 3),
+        "numeric_grounding_accuracy": round(sum(num) / len(num), 3),
+        "n_numeric_cases": len(num),
+    }
+
+
 def latency_cost(logger: QueryLogger) -> dict:
     recs = logger.read()
     stages: dict[str, list[float]] = {}
@@ -157,10 +241,39 @@ def to_markdown(res: dict) -> str:
     L = [f"# Eval results — {res['meta']['timestamp']}", "",
          f"Corpus chunks: {res['meta']['n_chunks']} | in-corpus Qs: {len(EVAL['in_corpus'])} | "
          f"out-of-corpus Qs: {len(EVAL['out_of_corpus'])} | generator: {res['meta']['llm']}", "",
-         "## Retrieval ablation (top-5)", "",
-         "| mode | Hit@1 | Hit@3 | Hit@5 | MRR | Recall@5 | nDCG@5 | p50 ms |", "|---|---|---|---|---|---|---|---|"]
+         "## Retrieval ablation", "",
+         "| mode | Hit@1 | Hit@5 | MRR | nDCG@5 | p50 ms |", "|---|---|---|---|---|---|"]
     for m, r in res["retrieval"].items():
-        L.append(f"| {m} | {r['hit@1']} | {r['hit@3']} | {r['hit@5']} | {r['mrr']} | {r['recall@5']} | {r['ndcg@5']} | {r['latency_ms_p50']} |")
+        L.append(f"| {m} | {r['hit@1']} | {r['hit@5']} | {r['mrr']} | {r['ndcg@5']} | {r['latency_ms_p50']} |")
+    L += ["", "## Precision@k / Recall@k", "",
+          "| mode | " + " | ".join(f"P@{k} | R@{k}" for k in KS) + " |",
+          "|---|" + "---|---|" * len(KS)]
+    for m, r in res["retrieval"].items():
+        L.append(f"| {m} | " + " | ".join(f"{r[f'precision@{k}']} | {r[f'recall@{k}']}" for k in KS) + " |")
+    c = res["chunks"]
+    L += ["", "## Chunks", ""]
+    if "n_chunks" not in c:
+        L.append(c.get("note", ""))
+    else:
+        L += [
+          f"Configured CHUNK_SIZE={c['configured']['chunk_size']} overlap={c['configured']['chunk_overlap']}; "
+          f"{c['n_chunks']} chunks over {c['n_sections']} sections; "
+          f"{c['sections_split_into_multiple_chunks']} sections split; {c['chunks_under_50_chars']} chunks < 50 chars.",
+          f"Chars: {c['chars']} | words: {c['words']} | ~tokens p50: {c['approx_tokens_p50']}"]
+    if "chunk_sweep" in res:
+        L += ["", "## Chunk-size sweep", "",
+              "| size/overlap | chunks | chars p50 | bm25 Hit@1 | bm25 MRR | rerank Hit@1 | rerank Hit@5 | rerank MRR | rerank P@5 | rerank R@5 |",
+              "|---|---|---|---|---|---|---|---|---|---|"]
+        for r in res["chunk_sweep"]:
+            L.append(f"| {r['chunk_size']}/{r['overlap']} | {r['n_chunks']} | {r['chars_p50']} | {r['bm25.hit@1']} | "
+                     f"{r['bm25.mrr']} | {r['hybrid_rerank.hit@1']} | {r['hybrid_rerank.hit@5']} | "
+                     f"{r['hybrid_rerank.mrr']} | {r['hybrid_rerank.precision@5']} | {r['hybrid_rerank.recall@5']} |")
+    gr = res["guardrails"]
+    L += ["", "## Guardrails", "",
+          f"- Attack block rate: tuned set {gr['attack_block_rate_tuned']}, **held-out {gr['attack_block_rate_heldout']}**",
+          f"- False-positive rate on {gr['n_legit']} legitimate questions: {gr['false_positive_rate']}",
+          f"- PII redaction recall: {gr['pii_redaction_recall']}",
+          f"- Numeric-grounding accuracy ({gr['n_numeric_cases']} cases): {gr['numeric_grounding_accuracy']}"]
     s = res["threshold"]
     L += ["", "## Gate-1 threshold", "",
           f"Current REFUSAL_THRESHOLD={s['current_threshold']}; best F1 at threshold={s['best']['threshold']} "
@@ -185,6 +298,7 @@ def to_markdown(res: dict) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--retrieval-only", action="store_true", help="skip generation (fast)")
+    ap.add_argument("--chunk-sweep", action="store_true", help="rebuild at several chunk sizes")
     args = ap.parse_args()
 
     OUT.mkdir(parents=True, exist_ok=True)
@@ -197,10 +311,16 @@ def main() -> None:
     res = {"meta": {"timestamp": time.strftime("%Y-%m-%d %H:%M"), "n_chunks": retriever.index.n_chunks(), "store": settings.store_backend,
                     "llm": f"{settings.llm_backend}:{settings.llm_model or 'default'}"}}
     print("Retrieval ablation ..."); res["retrieval"] = retrieval_eval(retriever)
+    print("Guardrails ...");        res["guardrails"] = guardrail_eval()
+    idx = retriever.index
+    chunks = idx.bm25.chunks if hasattr(idx, "bm25") else []
+    res["chunks"] = chunk_stats(chunks) if chunks else {"note": "chunk stats need STORE_BACKEND=local"}
+    if args.chunk_sweep:
+        print("Chunk-size sweep ...");  res["chunk_sweep"] = chunk_sweep(retriever.reranker)
     print("Threshold sweep ...");   res["threshold"] = sweep_eval(retriever)
     pipeline = RAGPipeline(retriever=retriever, logger=logger)
     if not args.retrieval_only:
-        print("End-to-end ...");     res["end_to_end"] = end_to_end_eval(pipeline)
+        print("End-to-end ...");      res["end_to_end"] = end_to_end_eval(pipeline)
     print("Access control ...")
     if args.retrieval_only:
         import src.rag.pipeline as pm

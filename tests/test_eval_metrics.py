@@ -47,3 +47,11 @@ def test_gate_detects_regression_and_leak():
     assert len(fails) == 2
     assert check({"retrieval": {"hybrid_rerank": {"hit@5": 0.95}}, "acl": {"leakage_rate": 0}},
                  {"retrieval.hybrid_rerank.hit@5": 0.9, "acl.leakage_rate_max": 0.0}) == []
+
+
+def test_precision_at_k():
+    from eval.metrics import precision_at
+    ret = [("A.pdf", "§4.1"), ("B.pdf", "§1"), ("A.pdf", "§4.2"), ("C.pdf", "§2")]
+    assert precision_at(ret, GOLD, 1) == 1.0
+    assert precision_at(ret, GOLD, 4) == 0.5
+    assert precision_at(ret, GOLD, 0) == 0.0

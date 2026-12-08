@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-55%20passing-2ecc9b)
+![Tests](https://img.shields.io/badge/tests-62%20passing-2ecc9b)
 
 ---
 
@@ -35,6 +35,7 @@
 |---|---|
 | Retrieval | dense (pgvector HNSW, cosine) + lexical (Postgres full-text, OR-query) → Reciprocal Rank Fusion → cross-encoder rerank |
 | Access control | JWT `roles` claim or hashed API key → roles; `chunks.allowed_roles && $roles` inside both searches; denied users get the same refusal as an out-of-corpus question |
+| Guardrails | input: prompt-injection block, PII (Aadhaar, PAN, card w/ Luhn, phone, email, IFSC, account no.) redacted before retrieval, LLM, cache and logs; output: every figure must appear in the cited passages, prompt-leak block, PII redaction |
 | Grounding | 3 refusal gates; per-sentence citation check (invalid / uncited / unsupported); passages marked as untrusted in the prompt |
 | Generation | `LLM_BACKEND=auto`: Claude if `ANTHROPIC_API_KEY` is set, else OpenAI, else local Flan-T5; timeout plus exponential-backoff retries on 429/5xx; 503 on failure (no silent downgrade) |
 | Caching | Redis, keyed by question + **roles** + **index version** + model; ingesting a new doc version or changing an ACL invalidates the cache automatically |
@@ -105,11 +106,13 @@ These keys are public and are **rejected when `APP_ENV=prod`**. Create real serv
 ## Evaluation and the CI gate
 
 ```bash
-python -m eval.evaluate --retrieval-only && python -m eval.gate   # what CI runs
+python -m eval.evaluate --retrieval-only --chunk-sweep && python -m eval.gate   # what CI runs
 python -m eval.evaluate                                           # + generation, citations, cost
 ```
 
-- **Retrieval ablation:** dense vs lexical vs hybrid vs hybrid+rerank, with Hit@1/3/5, MRR, Recall@5, nDCG@5, and Hit@5 per question type
+- **Retrieval ablation:** dense vs lexical vs hybrid vs hybrid+rerank, with **Precision@k and Recall@k for k = 1, 3, 5, 10**, plus Hit@1/3/5, MRR, nDCG@5, and Hit@5 per question type. Precision@k is capped at (relevant chunks)/k, so with short single-section answers P@5 tops out around 0.2–0.4; read it alongside recall.
+- **Chunking:** chunk length distribution, plus `--chunk-sweep`, which rebuilds the index at several `CHUNK_SIZE`/overlap settings and re-runs retrieval (gold labels are section-level, so they survive re-chunking)
+- **Guardrails:** attack block rate on the tuned set *and* on a held-out set never used for tuning, false-positive rate on all legitimate questions, PII redaction recall, numeric-grounding accuracy
 - **Refusal:** threshold sweep for gate 1; end-to-end refusal P/R/F1 including near-miss and prompt-injection questions
 - **Citations:** precision against gold sections, and the status mix
 - **Access control:** leakage rate. CI fails on anything above 0.
@@ -122,7 +125,7 @@ python -m eval.evaluate                                           # + generation
 ## Tests
 
 ```bash
-pytest -q                                                    # 50 unit tests, no models, no services
+pytest -q                                                    # 57 unit tests, no models, no services
 TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 5 Postgres + pgvector tests
 ```
 
@@ -141,6 +144,7 @@ Still needed before real users (deployment-specific):
 - **Database operations:** backups, point-in-time recovery, and retention on `audit_log` that matches your record-keeping policy.
 - **PII:** `LOG_QUESTION_TEXT=false` if questions can contain client data; add redaction if needed.
 - **Load testing:** set `WEB_CONCURRENCY` and pool sizes from measured p95. Each worker holds its own embedding and reranker models (~300MB).
+- **Prompt-injection detection is regex-based.** It blocks 10/10 on the set it was tuned on but only 1/10 on held-out attacks. The real defenses are structural: roles come from auth, not from the prompt; the ACL is in SQL; the retrieval gate refuses off-corpus requests; and citation and numeric checks run on the output. An ML classifier is the next step for the input filter.
 - **Citation support:** the check is lexical. An NLI or LLM-judge check catches paraphrase and negation errors it misses.
 - **pgvector filtered search:** with a restrictive ACL over a large table, HNSW can return fewer than k rows. On pgvector ≥ 0.8, enable `hnsw.iterative_scan`.
 
@@ -181,12 +185,13 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   ├── cache.py               # Redis answer cache + rate limiter (with fallbacks)
 │   ├── llm.py                 # generator adapter, retries, prompt hardening, cost
 │   ├── citations.py           # citation building + verification
+│   ├── guardrails.py          # injection / PII / numeric-grounding / prompt-leak checks
 │   ├── observability.py       # stage tracer, JSONL / Postgres audit log, stats
 │   ├── telemetry.py           # JSON logging, request-id context, Prometheus metrics
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
 ├── eval/                      # eval_set.json, metrics.py, evaluate.py, gate.py, thresholds.json
 ├── web/index.html             # dashboard
-└── tests/                     # 50 unit + 5 Postgres integration tests
+└── tests/                     # 57 unit + 5 Postgres integration tests
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.

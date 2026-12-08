@@ -32,12 +32,14 @@ def chunk_id_for(doc_id: str, page: int, section: str, idx: int) -> str:
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
 
-def ingest_pdf(path: Path, acl: dict | None = None) -> list[Chunk]:
+def ingest_pdf(path: Path, acl: dict | None = None, chunk_size: int | None = None,
+               chunk_overlap: int | None = None) -> list[Chunk]:
     doc_id = path.name
     allowed = roles_for_doc(doc_id, acl if acl is not None else load_acl())
     title = _doc_title(doc_id)
     pages = read_pdf_pages(path)
-    raw_chunks = chunk_pages(pages, settings.chunk_size, settings.chunk_overlap)
+    raw_chunks = chunk_pages(pages, chunk_size or settings.chunk_size,
+                             settings.chunk_overlap if chunk_overlap is None else chunk_overlap)
     chunks: list[Chunk] = []
     for idx, rc in enumerate(raw_chunks):
         chunks.append(
@@ -54,7 +56,8 @@ def ingest_pdf(path: Path, acl: dict | None = None) -> list[Chunk]:
     return chunks
 
 
-def ingest_dir(data_dir: Path | None = None) -> list[Chunk]:
+def ingest_dir(data_dir: Path | None = None, chunk_size: int | None = None,
+               chunk_overlap: int | None = None) -> list[Chunk]:
     data_dir = Path(data_dir) if data_dir else settings.data_dir
     all_chunks: list[Chunk] = []
     pdfs = sorted(data_dir.glob("*.pdf"))
@@ -62,5 +65,5 @@ def ingest_dir(data_dir: Path | None = None) -> list[Chunk]:
         raise FileNotFoundError(f"No PDFs found in {data_dir}")
     acl = load_acl()
     for pdf in pdfs:
-        all_chunks.extend(ingest_pdf(pdf, acl))
+        all_chunks.extend(ingest_pdf(pdf, acl, chunk_size, chunk_overlap))
     return all_chunks

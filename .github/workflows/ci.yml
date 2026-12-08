@@ -61,7 +61,8 @@ jobs:
           key: hf-${{ hashFiles('src/rag/config.py') }}
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -r requirements-dev.txt
       - run: python -m src.rag.cli build
-      - run: python -m eval.evaluate --retrieval-only
+      - run: python -m eval.evaluate --retrieval-only --chunk-sweep
+      - run: cat eval/results/latest.md
       - run: python -m eval.gate
       - name: Full end-to-end eval (API generator)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.full_eval }}

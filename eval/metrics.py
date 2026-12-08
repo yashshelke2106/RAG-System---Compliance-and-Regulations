@@ -68,3 +68,21 @@ def percentile(values: list[float], p: float) -> float:
 def keywords_present(answer: str, keywords: list[str]) -> bool:
     a = answer.lower()
     return all(k.lower() in a for k in keywords)
+
+
+def precision_at(retrieved: list[tuple[str, str]], gold: list[dict], k: int) -> float:
+    """Share of the top-k chunks that belong to a gold section. Upper bound is
+    (relevant chunks available)/k, so with one short gold section P@5 can't exceed
+    ~0.2-0.4 even for a perfect retriever; read it next to recall, not alone."""
+    if k <= 0:
+        return 0.0
+    g = {(x["doc"], x["section"]) for x in gold}
+    return sum(1 for ds in retrieved[:k] if ds in g) / k
+
+
+def describe(values: list[float]) -> dict:
+    if not values:
+        return {}
+    v = sorted(values)
+    return {"n": len(v), "min": v[0], "p50": percentile(v, 50), "p90": percentile(v, 90),
+            "max": v[-1], "mean": round(sum(v) / len(v), 1)}

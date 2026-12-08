@@ -74,6 +74,7 @@ class Answer:
     citation_report: CitationReport | None = None
     usage: Usage = field(default_factory=Usage)
     latency_ms: dict[str, float] = field(default_factory=dict)
+    guardrails: list[str] = field(default_factory=list)   # checks that fired (blocked or not)
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Answer:
@@ -84,6 +85,7 @@ class Answer:
             request_id=d.get("request_id", ""),
             citation_report=CitationReport(**d["citation_report"]) if d.get("citation_report") else None,
             usage=Usage(**d.get("usage", {})), latency_ms=d.get("latency_ms", {}),
+            guardrails=d.get("guardrails", []),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -98,4 +100,5 @@ class Answer:
             "citation_report": asdict(self.citation_report) if self.citation_report else None,
             "usage": asdict(self.usage),
             "latency_ms": self.latency_ms,
+            "guardrails": self.guardrails,
         }
