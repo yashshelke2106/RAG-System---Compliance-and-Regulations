@@ -41,12 +41,12 @@ services:
       timeout: 3s
       retries: 20
 
-  # One-shot: migrate + incremental ingest of data/raw, then exit.
+  # One-shot: download the corpus if missing, migrate, incremental ingest, then exit.
   ingest:
     build: .
     environment: *app-env
-    command: ["python", "-m", "src.rag.cli", "ingest", "--prune"]
-    volumes: ["./data/raw:/app/data/raw:ro", "./config:/app/config:ro"]
+    command: ["sh", "-c", "python -m scripts.download_corpus && python -m src.rag.cli ingest --prune"]
+    volumes: ["./data/raw:/app/data/raw", "./config:/app/config:ro"]
     depends_on:
       db: {condition: service_healthy}
 

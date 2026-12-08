@@ -9,4 +9,4 @@ storage/*
 eval/results/eval_queries.jsonl
 .env
 *.pdf
-!data/raw/*.pdf
+data/raw

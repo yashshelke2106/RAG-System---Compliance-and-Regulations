@@ -27,9 +27,10 @@ COPY --chown=app:app src ./src
 COPY --chown=app:app config ./config
 COPY --chown=app:app migrations ./migrations
 COPY --chown=app:app web ./web
-COPY --chown=app:app data ./data
+COPY --chown=app:app scripts ./scripts
 COPY --chown=app:app eval ./eval
-RUN mkdir -p storage && chown -R app:app storage /models
+# The corpus is not in git: the ingest service runs scripts/download_corpus.py into data/raw.
+RUN mkdir -p storage data/raw && chown -R app:app storage data /models
 USER app
 ENV TRANSFORMERS_OFFLINE=1 HF_HUB_OFFLINE=1
 EXPOSE 8000
