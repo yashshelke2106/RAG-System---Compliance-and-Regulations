@@ -27,8 +27,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from eval.metrics import (gold_ranks, hit_at, keywords_present, ndcg_at, percentile,  # noqa: E402
-                          recall_at, reciprocal_rank, refusal_prf, threshold_sweep)
+from eval.metrics import (  # noqa: E402
+    gold_ranks,
+    hit_at,
+    keywords_present,
+    ndcg_at,
+    percentile,
+    recall_at,
+    reciprocal_rank,
+    refusal_prf,
+    threshold_sweep,
+)
 from src.rag.access import SYSTEM, Principal  # noqa: E402
 from src.rag.config import settings  # noqa: E402
 from src.rag.hybrid_retriever import MODES, HybridRetriever  # noqa: E402
@@ -185,7 +194,7 @@ def main() -> None:
     logger.path = log_path
 
     retriever = HybridRetriever()
-    res = {"meta": {"timestamp": time.strftime("%Y-%m-%d %H:%M"), "n_chunks": len(retriever.bm25.chunks),
+    res = {"meta": {"timestamp": time.strftime("%Y-%m-%d %H:%M"), "n_chunks": retriever.index.n_chunks(), "store": settings.store_backend,
                     "llm": f"{settings.llm_backend}:{settings.llm_model or 'default'}"}}
     print("Retrieval ablation ..."); res["retrieval"] = retrieval_eval(retriever)
     print("Threshold sweep ...");   res["threshold"] = sweep_eval(retriever)

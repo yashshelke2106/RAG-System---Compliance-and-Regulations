@@ -62,8 +62,33 @@ class Settings:
     # Refusal: if the best reranker score is below this, we DO NOT answer.
     refusal_threshold: float = _float("REFUSAL_THRESHOLD", 0.15)
 
-    # Generation backend: "local" (Flan-T5, default, no key), "anthropic", "openai"
-    llm_backend: str = os.environ.get("LLM_BACKEND", "local")
+    # Runtime environment: "dev" allows demo keys and permissive defaults; "prod" fails
+    # fast on missing secrets and rejects demo credentials.
+    env: str = os.environ.get("APP_ENV", "dev")
+
+    # Storage: "local" (FAISS + BM25 files) or "postgres" (pgvector + full-text, SQL ACL)
+    store_backend: str = os.environ.get("STORE_BACKEND", "local")
+    database_url: str = os.environ.get("DATABASE_URL", "")
+    embedding_dim: int = _int("EMBEDDING_DIM", 384)
+    hnsw_ef_search: int = _int("HNSW_EF_SEARCH", 100)
+
+    # Cache / rate limiting (Redis). Empty REDIS_URL -> in-process fallbacks.
+    redis_url: str = os.environ.get("REDIS_URL", "")
+    cache_ttl_s: int = _int("CACHE_TTL_S", 3600)
+    rate_limit_per_min: int = _int("RATE_LIMIT_PER_MIN", 30)
+
+    # Auth: JWT bearer tokens (users) + API keys (service accounts)
+    jwt_secret: str = os.environ.get("JWT_SECRET", "")
+    jwt_algorithm: str = os.environ.get("JWT_ALGORITHM", "HS256")
+    jwt_audience: str = os.environ.get("JWT_AUDIENCE", "compliance-rag")
+    jwt_issuer: str = os.environ.get("JWT_ISSUER", "")
+    cors_origins: str = os.environ.get("CORS_ORIGINS", "")   # comma-separated; empty = none
+
+    # Generation backend: "auto" (anthropic if ANTHROPIC_API_KEY, else openai if
+    # OPENAI_API_KEY, else local Flan-T5), or force "local" / "anthropic" / "openai"
+    llm_backend: str = os.environ.get("LLM_BACKEND", "auto")
+    llm_timeout_s: float = _float("LLM_TIMEOUT_S", 30.0)
+    llm_max_retries: int = _int("LLM_MAX_RETRIES", 3)
     llm_model: str = os.environ.get("LLM_MODEL", "")   # empty -> backend default
     max_new_tokens: int = _int("MAX_NEW_TOKENS", 256)
     pricing_file: Path = field(default_factory=lambda: ROOT / os.environ.get("PRICING_FILE", "config/pricing.json"))
@@ -91,6 +116,26 @@ class Settings:
         self.log_dir = Path(self.log_dir)
         self.index_dir.mkdir(parents=True, exist_ok=True)
         self.data_dir.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def is_prod(self) -> bool:
+        return self.env.lower() == "prod"
+
+    def validate(self) -> list[str]:
+        """Config problems that must stop a prod start-up. Called by the API lifespan."""
+        problems = []
+        if self.store_backend not in ("local", "postgres"):
+            problems.append(f"STORE_BACKEND must be local|postgres, got {self.store_backend!r}")
+        if self.store_backend == "postgres" and not self.database_url:
+            problems.append("STORE_BACKEND=postgres requires DATABASE_URL")
+        if self.is_prod:
+            if len(self.jwt_secret) < 32 and self.jwt_algorithm.startswith("HS"):
+                problems.append("APP_ENV=prod requires JWT_SECRET of at least 32 characters")
+            if self.store_backend != "postgres":
+                problems.append("APP_ENV=prod requires STORE_BACKEND=postgres")
+            if not self.redis_url:
+                problems.append("APP_ENV=prod requires REDIS_URL (shared cache + rate limits)")
+        return problems
 
 
 settings = Settings()

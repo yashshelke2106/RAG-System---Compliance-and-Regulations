@@ -1,33 +1,95 @@
+import pytest
 from fastapi.testclient import TestClient
 
-from src.rag import api, pipeline as pipeline_mod
+from src.rag import api
+from src.rag import pipeline as pipeline_mod
+from src.rag.access import mint_jwt
+from src.rag.cache import RateLimiter
+from src.rag.config import settings
+from src.rag.llm import GenerationError
 from src.rag.pipeline import RAGPipeline
 from tests.conftest import AML, PRIV, FakeRetriever, fake_gen
 
+SECRET = "x" * 40
 
-def _client(logger, monkeypatch):
+
+@pytest.fixture
+def client(logger, monkeypatch):
     monkeypatch.setattr(pipeline_mod, "generate", fake_gen("Answer text [1]."))
+    monkeypatch.setattr(settings, "jwt_secret", SECRET)
     api.app.dependency_overrides[api.get_pipeline] = lambda: RAGPipeline(
         FakeRetriever(chunks=(AML, PRIV)), logger)
-    return TestClient(api.app)
+    api.app.dependency_overrides[api.get_limiter] = lambda: RateLimiter(client=None, per_minute=1000)
+    api._state["users"] = None
+    yield TestClient(api.app)
+    api.app.dependency_overrides.clear()
 
 
-def test_requires_api_key(logger, monkeypatch):
-    c = _client(logger, monkeypatch)
-    assert c.post("/query", json={"question": "What triggers EDD?"}).status_code == 401
-    assert c.post("/query", json={"question": "What triggers EDD?"},
-                  headers={"X-API-Key": "nope"}).status_code == 401
+def _q(c, headers, question="What triggers EDD?"):
+    return c.post("/v1/query", json={"question": question}, headers=headers)
 
 
-def test_role_scoped_answer(logger, monkeypatch):
-    c = _client(logger, monkeypatch)
-    r = c.post("/query", json={"question": "What triggers EDD?"},
-               headers={"X-API-Key": "demo-aml-key"}).json()
-    assert {x["doc_id"] for x in r["citations"]} == {"AML-Policy.pdf"}
-    assert r["request_id"] and "total" in r["latency_ms"]
+def test_requires_credentials(client):
+    assert _q(client, {}).status_code == 401
+    assert _q(client, {"X-API-Key": "nope"}).status_code == 401
+    assert _q(client, {"Authorization": "Bearer not.a.jwt"}).status_code == 401
 
 
-def test_metrics_admin_only(logger, monkeypatch):
-    c = _client(logger, monkeypatch)
-    assert c.get("/metrics", headers={"X-API-Key": "demo-aml-key"}).status_code == 403
-    assert c.get("/metrics", headers={"X-API-Key": "demo-admin-key"}).status_code == 200
+def test_role_scoped_answer_api_key(client):
+    r = _q(client, {"X-API-Key": "demo-aml-key"})
+    body = r.json()
+    assert {x["doc_id"] for x in body["citations"]} == {"AML-Policy.pdf"}
+    assert r.headers["X-Request-ID"] == body["request_id"]
+
+
+def test_jwt_roles_scope_documents(client):
+    tok = mint_jwt("priya", ["privacy_officer"])
+    body = _q(client, {"Authorization": f"Bearer {tok}"}).json()
+    assert {x["doc_id"] for x in body["citations"]} == {"Data-Retention-Privacy-Policy.pdf"}
+
+
+def test_expired_and_wrong_audience_jwt_rejected(client, monkeypatch):
+    assert _q(client, {"Authorization": f"Bearer {mint_jwt('u', ['admin'], ttl_s=-10)}"}).status_code == 401
+    tok = mint_jwt("u", ["admin"])
+    monkeypatch.setattr(settings, "jwt_audience", "other-service")
+    assert _q(client, {"Authorization": f"Bearer {tok}"}).status_code == 401
+
+
+def test_demo_keys_rejected_in_prod(client, monkeypatch):
+    monkeypatch.setattr(settings, "env", "prod")
+    assert _q(client, {"X-API-Key": "demo-admin-key"}).status_code == 401
+
+
+def test_rate_limit_429(client):
+    api.app.dependency_overrides[api.get_limiter] = lambda: _ONE
+    h = {"X-API-Key": "demo-aml-key"}
+    assert _q(client, h).status_code == 200
+    r = _q(client, h)
+    assert r.status_code == 429 and "Retry-After" in r.headers
+
+
+_ONE = RateLimiter(client=None, per_minute=1)
+
+
+def test_generation_failure_is_503(client, monkeypatch):
+    def boom(q, s):
+        raise GenerationError("upstream down")
+    monkeypatch.setattr(pipeline_mod, "generate", boom)
+    r = _q(client, {"X-API-Key": "demo-aml-key"})
+    assert r.status_code == 503 and r.headers["Retry-After"]
+
+
+def test_admin_stats_and_metrics(client, monkeypatch):
+    _q(client, {"X-API-Key": "demo-aml-key"})
+    assert client.get("/admin/stats", headers={"X-API-Key": "demo-aml-key"}).status_code == 403
+    assert client.get("/admin/stats", headers={"X-API-Key": "demo-admin-key"}).json()["queries"] >= 1
+    assert "crag_queries_total" in client.get("/metrics").text
+    monkeypatch.setenv("METRICS_TOKEN", "t0k")
+    assert client.get("/metrics").status_code == 401
+    assert client.get("/metrics", headers={"Authorization": "Bearer t0k"}).status_code == 200
+
+
+def test_validation_and_health(client):
+    assert client.post("/v1/query", json={"question": "x" * 2000},
+                       headers={"X-API-Key": "demo-aml-key"}).status_code == 422
+    assert client.get("/health").json()["status"] == "ok"

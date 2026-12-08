@@ -1,5 +1,11 @@
-from src.rag.citations import (build_citations, filter_to_used, strip_invalid_markers,
-                               support_score, used_markers, verify_citations)
+from src.rag.citations import (
+    build_citations,
+    filter_to_used,
+    strip_invalid_markers,
+    support_score,
+    used_markers,
+    verify_citations,
+)
 from src.rag.schemas import Chunk, ScoredChunk
 
 

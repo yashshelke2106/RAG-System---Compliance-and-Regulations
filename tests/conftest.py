@@ -5,10 +5,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.rag.schemas import Chunk, ScoredChunk, Usage  # noqa: E402
 from src.rag.llm import GenerationResult  # noqa: E402
 from src.rag.observability import QueryLogger  # noqa: E402
-
+from src.rag.schemas import Chunk, ScoredChunk, Usage  # noqa: E402
 
 AML = Chunk("aml41", "EDD is required where the customer is a Politically Exposed Person.",
             "AML-Policy.pdf", "AML Policy", "§4.1", 2, ("aml_analyst",))

@@ -23,7 +23,7 @@ input,select,button{font:inherit;padding:8px 10px;border:1px solid #c9d0dc;borde
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 document.getElementById('go').onclick=async()=>{
   const out=document.getElementById('out');out.innerHTML='<p class="muted">Thinking…</p>';
-  const r=await fetch('/query',{method:'POST',headers:{'Content-Type':'application/json','X-API-Key':document.getElementById('key').value},
+  const r=await fetch('/v1/query',{method:'POST',headers:{'Content-Type':'application/json','X-API-Key':document.getElementById('key').value},
     body:JSON.stringify({question:document.getElementById('q').value})});
   const d=await r.json();
   if(!r.ok){out.innerHTML=`<div class="card">Error ${r.status}: ${esc(d.detail)}</div>`;return;}

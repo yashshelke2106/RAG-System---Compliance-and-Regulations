@@ -1,7 +1,7 @@
 """Shared data structures used across the pipeline."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
@@ -74,6 +74,17 @@ class Answer:
     citation_report: CitationReport | None = None
     usage: Usage = field(default_factory=Usage)
     latency_ms: dict[str, float] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> Answer:
+        return cls(
+            question=d["question"], answer=d["answer"], refused=d["refused"],
+            citations=[Citation(**c) for c in d.get("citations", [])],
+            top_score=d.get("top_score", 0.0), refusal_reason=d.get("refusal_reason"),
+            request_id=d.get("request_id", ""),
+            citation_report=CitationReport(**d["citation_report"]) if d.get("citation_report") else None,
+            usage=Usage(**d.get("usage", {})), latency_ms=d.get("latency_ms", {}),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {

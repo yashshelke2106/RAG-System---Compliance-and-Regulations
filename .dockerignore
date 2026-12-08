@@ -1,0 +1,12 @@
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+storage/*
+eval/results/eval_queries.jsonl
+.env
+*.pdf
+!data/raw/*.pdf

@@ -7,13 +7,13 @@ ids returned by FAISS map back to source passages for citation.
 from __future__ import annotations
 
 import pickle
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 
 from .config import settings
-from .embeddings import embed_texts, embed_query
+from .embeddings import embed_query, embed_texts
 from .schemas import Chunk
 
 _INDEX_FILE = "faiss.index"
@@ -46,7 +46,7 @@ class FaissStore:
             pickle.dump(self.chunks, f)
 
     @classmethod
-    def load(cls, index_dir: Path | None = None) -> "FaissStore":
+    def load(cls, index_dir: Path | None = None) -> FaissStore:
         import faiss
 
         index_dir = Path(index_dir) if index_dir else settings.index_dir

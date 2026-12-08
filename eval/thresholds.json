@@ -1,0 +1,8 @@
+{
+  "_comment": "CI fails if eval/results/latest.json falls below these. Initial values are deliberately conservative because they were set before the first model-backed run: after it, raise each to just under the observed value. Never lower one to make a PR pass without explaining why in the PR. ACL leakage is a hard 0.",
+  "retrieval.hybrid_rerank.hit@5": 0.8,
+  "retrieval.hybrid_rerank.mrr": 0.6,
+  "retrieval.hybrid_rerank.recall@5": 0.7,
+  "threshold.best.f1": 0.6,
+  "acl.leakage_rate_max": 0.0
+}

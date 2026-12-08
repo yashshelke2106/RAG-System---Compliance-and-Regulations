@@ -1,4 +1,4 @@
-from src.rag.chunking import PageText, chunk_pages, _split_with_overlap
+from src.rag.chunking import PageText, _split_with_overlap, chunk_pages
 
 
 def test_section_detection_and_pages():

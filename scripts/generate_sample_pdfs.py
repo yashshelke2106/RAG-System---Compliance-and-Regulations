@@ -14,11 +14,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from reportlab.lib.pagesizes import LETTER          # noqa: E402
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle  # noqa: E402
-from reportlab.lib.units import inch                 # noqa: E402
-from reportlab.platypus import (                     # noqa: E402
-    SimpleDocTemplate, Paragraph, Spacer, PageBreak,
+from reportlab.lib.pagesizes import LETTER  # noqa: E402
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet  # noqa: E402
+from reportlab.lib.units import inch  # noqa: E402
+from reportlab.platypus import (  # noqa: E402
+    PageBreak,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
 )
 
 OUT = Path(__file__).resolve().parents[1] / "data" / "raw"

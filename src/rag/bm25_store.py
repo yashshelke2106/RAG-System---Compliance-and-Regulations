@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import pickle
 import re
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from .config import settings
 from .schemas import Chunk
@@ -38,7 +38,7 @@ class BM25Store:
             pickle.dump({"bm25": self.bm25, "chunks": self.chunks}, f)
 
     @classmethod
-    def load(cls, index_dir: Path | None = None) -> "BM25Store":
+    def load(cls, index_dir: Path | None = None) -> BM25Store:
         index_dir = Path(index_dir) if index_dir else settings.index_dir
         path = index_dir / _BM25_FILE
         if not path.exists():

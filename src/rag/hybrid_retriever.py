@@ -11,14 +11,12 @@ dense | bm25 | hybrid (RRF, no rerank) | hybrid_rerank (default).
 from __future__ import annotations
 
 from contextlib import nullcontext
-from functools import partial
 
-from .access import Principal, SYSTEM, can_access
-from .bm25_store import BM25Store
+from .access import SYSTEM, Principal
 from .config import settings
+from .index import SearchIndex, get_index
 from .reranker import CrossEncoderReranker
 from .schemas import Chunk, ScoredChunk
-from .vector_store import FaissStore
 
 MODES = ("dense", "bm25", "hybrid", "hybrid_rerank")
 
@@ -46,12 +44,10 @@ def rrf_scored(dense, lexical, k: int, top_n: int) -> list[tuple[Chunk, float]]:
 class HybridRetriever:
     def __init__(
         self,
-        faiss_store: FaissStore | None = None,
-        bm25_store: BM25Store | None = None,
+        index: SearchIndex | None = None,
         reranker: CrossEncoderReranker | None = None,
     ) -> None:
-        self.faiss = faiss_store or FaissStore.load()
-        self.bm25 = bm25_store or BM25Store.load()
+        self.index = index or get_index()
         self.reranker = reranker or CrossEncoderReranker()
 
     def retrieve(
@@ -65,16 +61,15 @@ class HybridRetriever:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
         top_k = top_k or settings.rerank_top_k
-        allow = partial(can_access, principal)
         stage = tracer.stage if tracer else (lambda _n: nullcontext())
 
         dense, lexical = [], []
         if mode != "bm25":
             with stage("dense"):
-                dense = self.faiss.search(query, settings.dense_top_k, allow=allow)
+                dense = self.index.dense(query, settings.dense_top_k, principal)
         if mode != "dense":
-            with stage("bm25"):
-                lexical = self.bm25.search(query, settings.bm25_top_k, allow=allow)
+            with stage("lexical"):
+                lexical = self.index.lexical(query, settings.bm25_top_k, principal)
 
         if mode == "dense":
             return [ScoredChunk(c, s, {"stage": "dense"}) for c, s in dense[:top_k]]

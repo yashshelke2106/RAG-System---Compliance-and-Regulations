@@ -17,14 +17,16 @@ shown), which is what a compliance reviewer actually asks for.
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from .config import settings
 
@@ -32,10 +34,13 @@ _LOG_FILE = "queries.jsonl"
 
 
 class Tracer:
-    """Collects wall-clock timings for named pipeline stages."""
+    """Collects wall-clock timings for named pipeline stages. Reuses the HTTP
+    request id when there is one, so API logs and the audit trail line up."""
 
     def __init__(self) -> None:
-        self.request_id = uuid.uuid4().hex[:12]
+        from .telemetry import request_id_var
+
+        self.request_id = request_id_var.get() or uuid.uuid4().hex[:12]
         self.timings: dict[str, float] = {}
         self._t0 = time.perf_counter()
 
@@ -70,10 +75,41 @@ class QueryLogger:
         if not self.path.exists():
             return []
         with open(self.path, encoding="utf-8") as f:
-            return [json.loads(l) for l in f if l.strip()]
+            return [json.loads(line) for line in f if line.strip()]
 
 
-def build_record(answer, principal, retrieved_ids: list[str]) -> dict[str, Any]:
+class PgAuditLogger:
+    """Audit/query log in Postgres (audit_log table): safe with many workers and
+    containers, queryable, and covered by the database's backup/retention."""
+
+    def __init__(self, pool=None) -> None:
+        from .db import get_pool
+
+        self.pool = pool or get_pool()
+
+    def log(self, record: dict[str, Any]) -> None:
+        from psycopg.types.json import Jsonb
+
+        try:
+            with self.pool.connection() as conn:
+                conn.execute(
+                    "INSERT INTO audit_log (request_id, user_id, roles, record) VALUES (%s,%s,%s,%s) "
+                    "ON CONFLICT (request_id) DO NOTHING",
+                    (record["request_id"], record.get("user_id"), record.get("roles", []), Jsonb(record)))
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).exception("audit log write failed")
+
+    def read(self, limit: int = 10_000) -> list[dict[str, Any]]:
+        with self.pool.connection() as conn:
+            return [r[0] for r in conn.execute(
+                "SELECT record FROM audit_log ORDER BY ts DESC LIMIT %s", (limit,)).fetchall()]
+
+
+def get_logger():
+    return PgAuditLogger() if settings.store_backend == "postgres" else QueryLogger()
+
+
+def build_record(answer, principal, retrieved_ids: list[str], cache_hit: bool = False) -> dict[str, Any]:
     return {
         "request_id": answer.request_id,
         "ts": datetime.now(timezone.utc).isoformat(),
@@ -88,6 +124,7 @@ def build_record(answer, principal, retrieved_ids: list[str]) -> dict[str, Any]:
         "citation_status": answer.citation_report.status if answer.citation_report else None,
         "latency_ms": answer.latency_ms,
         "usage": asdict(answer.usage),
+        "cache_hit": cache_hit,
     }
 
 

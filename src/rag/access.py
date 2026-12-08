@@ -8,6 +8,8 @@ Design choices that matter in a compliance setting:
 * **No existence leaks.** A user asking about a document they cannot see gets the
   same refusal as for an out-of-corpus question; the response never says
   "you are not allowed to see this".
+* **Two credential types.** Humans authenticate with a JWT bearer token whose
+  `roles` claim comes from the identity provider; services use API keys.
 * **Keys are stored hashed.** config/users.json maps sha256(api_key) -> user, so
   the file can be committed for demos without committing usable secrets in
   production (rotate the demo keys before any real deployment).
@@ -59,7 +61,7 @@ class UserDirectory:
         self._by_hash = users
 
     @classmethod
-    def load(cls, path: Path | None = None) -> "UserDirectory":
+    def load(cls, path: Path | None = None) -> UserDirectory:
         path = Path(path) if path else settings.users_file
         if not path.exists():
             return cls({})
@@ -71,7 +73,47 @@ class UserDirectory:
         rec = self._by_hash.get(hash_key(api_key))
         if not rec:
             return None
+        if rec.get("demo") and settings.is_prod:
+            return None  # published demo keys never work in prod
         return Principal(user_id=rec["user_id"], roles=frozenset(rec.get("roles", [])))
+
+
+class TokenError(ValueError):
+    pass
+
+
+def principal_from_jwt(token: str) -> Principal:
+    """Validate a bearer token (signature, exp, aud, optional iss) and map its
+    `sub` and `roles` claims to a Principal. Raises TokenError on any failure."""
+    import jwt
+
+    if not settings.jwt_secret:
+        raise TokenError("JWT auth not configured")
+    try:
+        claims = jwt.decode(
+            token, settings.jwt_secret, algorithms=[settings.jwt_algorithm],
+            audience=settings.jwt_audience, issuer=settings.jwt_issuer or None,
+            options={"require": ["exp", "sub"]},
+        )
+    except jwt.PyJWTError as e:
+        raise TokenError(str(e)) from e
+    roles = claims.get("roles", [])
+    if isinstance(roles, str):
+        roles = roles.split()
+    return Principal(user_id=str(claims["sub"]), roles=frozenset(map(str, roles)))
+
+
+def mint_jwt(sub: str, roles: list[str], ttl_s: int = 3600) -> str:
+    """Dev helper (cli `token`). In production, tokens come from your IdP."""
+    import time
+
+    import jwt
+
+    now = int(time.time())
+    claims = {"sub": sub, "roles": roles, "aud": settings.jwt_audience, "iat": now, "exp": now + ttl_s}
+    if settings.jwt_issuer:
+        claims["iss"] = settings.jwt_issuer
+    return jwt.encode(claims, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
 def load_acl(path: Path | None = None) -> dict[str, list[str]]:

@@ -1,5 +1,13 @@
-from eval.metrics import (gold_ranks, hit_at, keywords_present, ndcg_at, recall_at,
-                          reciprocal_rank, refusal_prf, threshold_sweep)
+from eval.metrics import (
+    gold_ranks,
+    hit_at,
+    keywords_present,
+    ndcg_at,
+    recall_at,
+    reciprocal_rank,
+    refusal_prf,
+    threshold_sweep,
+)
 
 GOLD = [{"doc": "A.pdf", "section": "§4.1"}, {"doc": "A.pdf", "section": "§4.2"}]
 
@@ -30,3 +38,12 @@ def test_refusal_prf_and_sweep():
 def test_keywords():
     assert keywords_present("Report within 24 Hours.", ["24 hours"])
     assert not keywords_present("Report soon.", ["24 hours"])
+
+
+def test_gate_detects_regression_and_leak():
+    from eval.gate import check
+    res = {"retrieval": {"hybrid_rerank": {"hit@5": 0.8}}, "acl": {"leakage_rate": 0.2}}
+    fails = check(res, {"retrieval.hybrid_rerank.hit@5": 0.9, "acl.leakage_rate_max": 0.0, "_comment": ""})
+    assert len(fails) == 2
+    assert check({"retrieval": {"hybrid_rerank": {"hit@5": 0.95}}, "acl": {"leakage_rate": 0}},
+                 {"retrieval.hybrid_rerank.hit@5": 0.9, "acl.leakage_rate_max": 0.0}) == []

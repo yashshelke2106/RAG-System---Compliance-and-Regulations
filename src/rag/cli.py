@@ -16,12 +16,52 @@ console = Console()
 
 
 @app.command()
-def build(data_dir: str = typer.Option(None, help="Folder of PDFs to ingest.")) -> None:
-    """Ingest PDFs and build the FAISS + BM25 indexes."""
+def migrate() -> None:
+    """Apply database migrations (STORE_BACKEND=postgres)."""
+    from .db import migrate as run
+
+    applied = run()
+    console.print(f"[green]Applied:[/green] {applied}" if applied else "Schema up to date.")
+
+
+@app.command()
+def ingest(
+    data_dir: str = typer.Option(None, help="Folder of PDFs to ingest."),
+    prune: bool = typer.Option(False, help="Remove documents no longer in the folder."),
+) -> None:
+    """Ingest PDFs into the configured store. Postgres: incremental (hash-based);
+    local: full rebuild of FAISS + BM25."""
     from pathlib import Path
+
+    if settings.store_backend != "postgres":
+        return build(data_dir)
+    from .db import migrate as run
+    from .pg_store import PgIndex
+
+    run()
+    r = PgIndex().sync(Path(data_dir) if data_dir else None, prune=prune)
+    console.print(f"added={r.added} updated={r.updated} acl_changed={r.acl_changed} "
+                  f"unchanged={len(r.unchanged)} removed={r.removed}")
+
+
+@app.command()
+def token(sub: str, roles: list[str] = typer.Option(..., "--role"), ttl: int = 3600) -> None:
+    """Mint a dev JWT signed with JWT_SECRET (production tokens come from your IdP)."""
+    from .access import mint_jwt
+
+    if not settings.jwt_secret:
+        raise typer.BadParameter("Set JWT_SECRET first")
+    console.print(mint_jwt(sub, list(roles), ttl))
+
+
+@app.command()
+def build(data_dir: str = typer.Option(None, help="Folder of PDFs to ingest.")) -> None:
+    """Ingest PDFs and build the local FAISS + BM25 indexes (STORE_BACKEND=local)."""
+    from pathlib import Path
+
+    from .bm25_store import BM25Store
     from .ingest import ingest_dir
     from .vector_store import FaissStore
-    from .bm25_store import BM25Store
 
     dd = Path(data_dir) if data_dir else settings.data_dir
     console.print(f"[bold]Ingesting[/bold] PDFs from {dd} ...")
@@ -76,9 +116,10 @@ def ask(
 def stats() -> None:
     """Summarize the query log: p50/p95 latency per stage, refusals, tokens, cost."""
     import json
-    from .observability import QueryLogger, summarize
 
-    console.print_json(json.dumps(summarize(QueryLogger().read())))
+    from .observability import get_logger, summarize
+
+    console.print_json(json.dumps(summarize(get_logger().read()), default=str))
 
 
 @app.command("add-user")
@@ -86,6 +127,7 @@ def add_user(user_id: str, roles: list[str] = typer.Option(..., "--role")) -> No
     """Create an API key for a user (stored hashed in config/users.json); prints the key once."""
     import json
     import secrets
+
     from .access import hash_key
 
     path = settings.users_file
