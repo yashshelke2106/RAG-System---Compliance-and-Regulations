@@ -2,7 +2,8 @@
 
 Backends (LLM_BACKEND):
   * auto      - (default) anthropic if ANTHROPIC_API_KEY is set, else openai if
-                OPENAI_API_KEY is set, else local.
+                OPENAI_API_KEY is set, else local. With both keys set, force one
+                with LLM_BACKEND=openai or LLM_BACKEND=anthropic.
   * local     - Flan-T5 via transformers (CPU, no key). Cost = 0. Demo quality.
   * anthropic - Claude via the `anthropic` SDK.
   * openai    - OpenAI chat completions via the `openai` SDK.
@@ -61,7 +62,7 @@ class GenerationError(RuntimeError):
 DEFAULT_MODELS = {
     "local": "google/flan-t5-base",
     "anthropic": "claude-haiku-5-5",
-    "openai": "gpt-4o-mini",
+    "openai": "gpt-5.4-mini",
 }
 
 
@@ -122,6 +123,20 @@ class LocalFlanT5:
         return GenerationResult(text, Usage(self.model, n_in, n_out, estimate_cost(self.model, n_in, n_out)))
 
 
+def _rejected_param(e: Exception, params: dict) -> str | None:
+    """If an API 400 says one of our optional params is unsupported by this model,
+    return its name so the call can be retried without it. Model families differ
+    (e.g. reasoning models reject `temperature`), and this keeps one adapter working
+    across them without a hard-coded compatibility table."""
+    if getattr(e, "status_code", None) != 400:
+        return None
+    msg = str(e).lower()
+    for name in ("temperature", "reasoning_effort", "max_completion_tokens", "max_tokens", "top_p"):
+        if name in params and name in msg:
+            return name
+    return None
+
+
 class AnthropicGenerator:
     def __init__(self, model: str) -> None:
         import anthropic
@@ -130,32 +145,87 @@ class AnthropicGenerator:
         self._client = anthropic.Anthropic(timeout=settings.llm_timeout_s, max_retries=0)
 
     def generate(self, prompt: str) -> GenerationResult:
-        msg = self._client.messages.create(
-            model=self.model,
-            max_tokens=settings.max_new_tokens,
-            temperature=0,
-            messages=[{"role": "user", "content": prompt}],
-        )
+        params = {"model": self.model, "max_tokens": settings.max_new_tokens, "temperature": 0,
+                  "messages": [{"role": "user", "content": prompt}]}
+        while True:
+            try:
+                msg = self._client.messages.create(**params)
+                break
+            except Exception as e:  # noqa: BLE001
+                bad = _rejected_param(e, params)
+                if bad is None or bad == "max_tokens":    # max_tokens is required by Anthropic
+                    raise
+                log.warning("anthropic rejected %s for %s; retrying without it", bad, self.model)
+                params.pop(bad)
         text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
         n_in, n_out = msg.usage.input_tokens, msg.usage.output_tokens
         return GenerationResult(text, Usage(self.model, n_in, n_out, estimate_cost(self.model, n_in, n_out)))
 
 
-class OpenAIGenerator:
-    def __init__(self, model: str) -> None:
-        from openai import OpenAI
+# OpenAI reasoning families: output budget also pays for hidden reasoning tokens.
+_OPENAI_REASONING = ("gpt-5", "o1", "o3", "o4")
 
+
+class OpenAIGenerator:
+    """Chat Completions adapter that works for both classic (gpt-4.x) and reasoning
+    (gpt-5.x, o-series) models:
+
+    * uses `max_completion_tokens` (`max_tokens` is deprecated);
+    * reasoning models get `reasoning_effort` (OPENAI_REASONING_EFFORT, default
+      "none": extraction from passages doesn't need chain-of-thought) and a larger
+      budget (OPENAI_REASONING_MAX_TOKENS, default 2048), because reasoning tokens
+      count against it;
+    * if the model rejects a parameter (e.g. temperature), retry without it;
+    * if the budget is exhausted by reasoning and the answer comes back empty
+      (finish_reason="length"), retry once without the cap instead of letting the
+      pipeline mistake an empty string for "insufficient context".
+    """
+
+    def __init__(self, model: str, client=None) -> None:
+        if client is None:
+            from openai import OpenAI
+
+            client = OpenAI(timeout=settings.llm_timeout_s, max_retries=0)
         self.model = model
-        self._client = OpenAI(timeout=settings.llm_timeout_s, max_retries=0)
+        self._client = client
+        self.reasoning = model.startswith(_OPENAI_REASONING)
+
+    def build_params(self, prompt: str) -> dict:
+        params: dict = {"model": self.model, "messages": [{"role": "user", "content": prompt}]}
+        if self.reasoning:
+            params["max_completion_tokens"] = int(os.environ.get("OPENAI_REASONING_MAX_TOKENS", "2048"))
+            effort = os.environ.get("OPENAI_REASONING_EFFORT", "none")
+            if effort:
+                params["reasoning_effort"] = effort
+        else:
+            params["max_completion_tokens"] = settings.max_new_tokens
+            params["temperature"] = 0
+        return params
 
     def generate(self, prompt: str) -> GenerationResult:
-        resp = self._client.chat.completions.create(
-            model=self.model,
-            max_tokens=settings.max_new_tokens,
-            temperature=0,
-            messages=[{"role": "user", "content": prompt}],
-        )
-        text = (resp.choices[0].message.content or "").strip()
+        params = self.build_params(prompt)
+        for _ in range(4):
+            try:
+                resp = self._client.chat.completions.create(**params)
+            except Exception as e:  # noqa: BLE001
+                bad = _rejected_param(e, params)
+                if bad is None:
+                    raise
+                log.warning("openai rejected %s for %s; retrying without it", bad, self.model)
+                params.pop(bad)
+                continue
+            choice = resp.choices[0]
+            text = (choice.message.content or "").strip()
+            if not text and choice.finish_reason == "length" and "max_completion_tokens" in params:
+                log.warning("%s spent its whole output budget on reasoning; retrying without the cap", self.model)
+                params.pop("max_completion_tokens")
+                continue
+            break
+        else:
+            raise GenerationError(f"{self.model}: could not get a completion after adjusting parameters")
+        if not text and choice.finish_reason == "length":
+            raise GenerationError(f"{self.model} returned no text (finish_reason=length)")
+        # completion_tokens includes reasoning tokens, which are billed as output.
         n_in, n_out = resp.usage.prompt_tokens, resp.usage.completion_tokens
         return GenerationResult(text, Usage(self.model, n_in, n_out, estimate_cost(self.model, n_in, n_out)))
 

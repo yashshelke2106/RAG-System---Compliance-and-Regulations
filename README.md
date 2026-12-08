@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-62%20passing-2ecc9b)
+![Tests](https://img.shields.io/badge/tests-69%20passing-2ecc9b)
 
 ---
 
@@ -37,7 +37,7 @@
 | Access control | JWT `roles` claim or hashed API key → roles; `chunks.allowed_roles && $roles` inside both searches; denied users get the same refusal as an out-of-corpus question |
 | Guardrails | input: prompt-injection block, PII (Aadhaar, PAN, card w/ Luhn, phone, email, IFSC, account no.) redacted before retrieval, LLM, cache and logs; output: every figure must appear in the cited passages, prompt-leak block, PII redaction |
 | Grounding | 3 refusal gates; per-sentence citation check (invalid / uncited / unsupported); passages marked as untrusted in the prompt |
-| Generation | `LLM_BACKEND=auto`: Claude if `ANTHROPIC_API_KEY` is set, else OpenAI, else local Flan-T5; timeout plus exponential-backoff retries on 429/5xx; 503 on failure (no silent downgrade) |
+| Generation | `LLM_BACKEND=auto`: Claude if `ANTHROPIC_API_KEY` is set, else OpenAI (default `gpt-5.4-mini`), else local Flan-T5. The OpenAI adapter handles reasoning models (`max_completion_tokens`, `reasoning_effort`, unsupported-param retry, empty-output recovery); timeout plus exponential-backoff retries on 429/5xx; 503 on failure (no silent downgrade) |
 | Caching | Redis, keyed by question + **roles** + **index version** + model; ingesting a new doc version or changing an ACL invalidates the cache automatically |
 | Rate limiting | per user per minute in Redis, `429` + `Retry-After`; fails open if Redis is down (configurable) |
 | Ingestion | SHA-256 per PDF: unchanged → skip, changed → replace in one transaction (version + 1), ACL-only change → roles update, `--prune` removes deleted docs |
@@ -66,6 +66,15 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements-dev.txt
 python -m src.rag.cli build                       # FAISS + BM25 files (STORE_BACKEND=local)
 uvicorn src.rag.api:app --reload
+```
+
+### Using OpenAI or Anthropic
+
+```bash
+export OPENAI_API_KEY=sk-...           # or ANTHROPIC_API_KEY=sk-ant-...
+export LLM_BACKEND=openai              # optional with one key; required to choose when both are set
+export LLM_MODEL=gpt-5.4-mini          # optional; any chat model id, e.g. gpt-4.1-mini, claude-haiku-5-5
+python -m scripts.check_llm            # one real call: prints answer, tokens, cost, latency
 ```
 
 ### Calling the API
@@ -125,7 +134,7 @@ python -m eval.evaluate                                           # + generation
 ## Tests
 
 ```bash
-pytest -q                                                    # 57 unit tests, no models, no services
+pytest -q                                                    # 64 unit tests, no models, no services
 TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 5 Postgres + pgvector tests
 ```
 
@@ -191,7 +200,7 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
 ├── eval/                      # eval_set.json, metrics.py, evaluate.py, gate.py, thresholds.json
 ├── web/index.html             # dashboard
-└── tests/                     # 57 unit + 5 Postgres integration tests
+└── tests/                     # 64 unit + 5 Postgres integration tests
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.

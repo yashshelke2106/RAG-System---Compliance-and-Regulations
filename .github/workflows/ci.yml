@@ -7,9 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       full_eval:
-        description: "Also run the end-to-end eval with the API generator (uses ANTHROPIC_API_KEY secret)"
+        description: "Also run the end-to-end eval with an API generator"
         type: boolean
         default: false
+      llm_backend:
+        description: "Generator for the full eval (needs the matching repo secret)"
+        type: choice
+        options: [openai, anthropic]
+        default: openai
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -68,9 +73,13 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.full_eval }}
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          LLM_BACKEND: anthropic
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          LLM_BACKEND: ${{ inputs.llm_backend }}
           STRICT_CITATIONS: "true"
-        run: python -m eval.evaluate
+        run: |
+          python -m scripts.check_llm
+          python -m eval.evaluate
+          cat eval/results/latest.md
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: eval-results, path: eval/results/latest.*}

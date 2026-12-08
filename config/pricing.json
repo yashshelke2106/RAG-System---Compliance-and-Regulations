@@ -1,5 +1,5 @@
 {
-  "_comment": "USD per 1M tokens. VERIFY against the provider's current pricing page before quoting costs; null = unknown (cost logged as null). Local models cost 0 in API terms.",
+  "_comment": "USD per 1M tokens (standard tier, short context). OpenAI prices taken from developers.openai.com/api/docs/pricing on 2026-12-08; re-check before quoting costs. null = unknown -> cost logged as null. Reasoning tokens are billed as output and are included in output_tokens.",
   "models": {
     "google/flan-t5-base": {
       "input": 0.0,
@@ -10,8 +10,24 @@
       "output": null
     },
     "gpt-4o-mini": {
-      "input": null,
-      "output": null
+      "input": 0.15,
+      "output": 0.6
+    },
+    "gpt-5.4-mini": {
+      "input": 0.75,
+      "output": 4.5
+    },
+    "gpt-5.4-nano": {
+      "input": 0.2,
+      "output": 1.25
+    },
+    "gpt-5.4": {
+      "input": 2.5,
+      "output": 15.0
+    },
+    "gpt-4.1-mini": {
+      "input": 0.4,
+      "output": 1.6
     }
   }
 }
