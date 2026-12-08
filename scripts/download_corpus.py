@@ -68,6 +68,7 @@ SOURCES: dict[str, dict] = {
         "parts": [
             {"name": "FFIEC BSA/AML Examination Manual", "min_pages": 250, "urls": [
                 "https://www.ffiec.gov/bsa_aml_infobase/documents/BSA_AML_Man_2014_v2.pdf",
+                "https://web.archive.org/web/20190213123515id_/https://www.ffiec.gov/bsa_aml_infobase/documents/BSA_AML_Man_2014_v2.pdf",
                 "https://www.flofr.gov/sitePages/documents/69U100/FFIEC%20BSA%20AML%20Manual%20April%202020.pdf",
                 "https://archive.fdic.gov/view/fdic/4074/fdic_4074_DS3.pdf",
                 "https://corpora.tika.apache.org/base/docs/govdocs1/923/923279.pdf",
@@ -75,9 +76,12 @@ SOURCES: dict[str, dict] = {
             {"name": "FATF Recommendations (International Standards on Combating ML/TF)", "min_pages": 100, "urls": [
                 "https://www.fatf-gafi.org/content/dam/fatf-gafi/recommendations/FATF%20Recommendations%202012.pdf.coredownload.inline.pdf",
                 "https://www.fatf-gafi.org/content/dam/fatf-gafi/recommendations/FATF%20Recommendations%202012.pdf.coredownload.pdf",
+                "https://web.archive.org/web/2023id_/https://www.fatf-gafi.org/content/dam/fatf-gafi/recommendations/FATF%20Recommendations%202012.pdf.coredownload.inline.pdf",
+                "https://web.archive.org/web/2020id_/https://www.fatf-gafi.org/media/fatf/documents/recommendations/pdfs/FATF%20Recommendations%202012.pdf",
             ]},
             {"name": "RBI Master Direction - KYC Direction, 2016", "min_pages": 30, "urls": [
                 "https://rbidocs.rbi.org.in/rdocs/notification/PDFs/18MDKYCD8E68EB13629A4A82BE8E06E606C57E57.PDF",
+                "https://web.archive.org/web/2020id_/https://rbidocs.rbi.org.in/rdocs/notification/PDFs/18MDKYCD8E68EB13629A4A82BE8E06E606C57E57.PDF",
             ]},
         ],
         "licence": "FFIEC: public domain (US government); FATF and RBI: official publications", "min_pages": 300,
