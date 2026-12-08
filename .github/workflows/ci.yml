@@ -62,9 +62,13 @@ jobs:
         with: {python-version: "3.11", cache: pip}
       - uses: actions/cache@v4
         with:
-          path: ~/.cache/huggingface
-          key: hf-${{ hashFiles('src/rag/config.py') }}
+          path: |
+            /home/runner/.cache/huggingface
+            data/raw
+          key: corpus-v1-${{ hashFiles('requirements.txt') }}
+          restore-keys: corpus-v1-
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -r requirements-dev.txt
+      - run: python -m scripts.download_corpus
       - run: python -m src.rag.cli build
       - run: python -m eval.evaluate --retrieval-only
       - run: cat eval/results/latest.md
