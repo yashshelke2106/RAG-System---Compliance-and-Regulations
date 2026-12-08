@@ -6,6 +6,7 @@ from __future__ import annotations
 import pickle
 import re
 from pathlib import Path
+from typing import Callable
 
 from .config import settings
 from .schemas import Chunk
@@ -49,12 +50,17 @@ class BM25Store:
         store.chunks = data["chunks"]
         return store
 
-    def search(self, query: str, top_k: int) -> list[tuple[Chunk, float]]:
+    def search(
+        self, query: str, top_k: int, allow: Callable[[Chunk], bool] | None = None
+    ) -> list[tuple[Chunk, float]]:
+        """BM25 scores every chunk anyway, so the ACL filter is applied before ranking."""
         scores = self.bm25.get_scores(tokenize(query))
         ranked = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
         out: list[tuple[Chunk, float]] = []
-        for i in ranked[:top_k]:
-            if scores[i] <= 0:
+        for i in ranked:
+            if len(out) >= top_k or scores[i] <= 0:
+                break
+            if allow is not None and not allow(self.chunks[i]):
                 continue
             out.append((self.chunks[i], float(scores[i])))
         return out

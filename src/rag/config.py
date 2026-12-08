@@ -62,6 +62,25 @@ class Settings:
     # Refusal: if the best reranker score is below this, we DO NOT answer.
     refusal_threshold: float = _float("REFUSAL_THRESHOLD", 0.15)
 
+    # Generation backend: "local" (Flan-T5, default, no key), "anthropic", "openai"
+    llm_backend: str = os.environ.get("LLM_BACKEND", "local")
+    llm_model: str = os.environ.get("LLM_MODEL", "")   # empty -> backend default
+    max_new_tokens: int = _int("MAX_NEW_TOKENS", 256)
+    pricing_file: Path = field(default_factory=lambda: ROOT / os.environ.get("PRICING_FILE", "config/pricing.json"))
+
+    # Citations: if true, an answer with no valid [n] citation is refused (gate 3)
+    strict_citations: bool = os.environ.get("STRICT_CITATIONS", "false").lower() == "true"
+    # Min fraction of a sentence's content words that must appear in its cited passage
+    citation_support_threshold: float = _float("CITATION_SUPPORT_THRESHOLD", 0.5)
+
+    # Access control
+    users_file: Path = field(default_factory=lambda: ROOT / os.environ.get("USERS_FILE", "config/users.json"))
+    acl_file: Path = field(default_factory=lambda: ROOT / os.environ.get("ACL_FILE", "config/acl.json"))
+
+    # Observability
+    log_dir: Path = field(default_factory=lambda: ROOT / os.environ.get("LOG_DIR", "storage/logs"))
+    log_question_text: bool = os.environ.get("LOG_QUESTION_TEXT", "true").lower() == "true"
+
     # Paths
     data_dir: Path = field(default_factory=lambda: ROOT / os.environ.get("DATA_DIR", "data/raw"))
     index_dir: Path = field(default_factory=lambda: ROOT / os.environ.get("INDEX_DIR", "storage"))
@@ -69,6 +88,7 @@ class Settings:
     def __post_init__(self) -> None:
         self.data_dir = Path(self.data_dir)
         self.index_dir = Path(self.index_dir)
+        self.log_dir = Path(self.log_dir)
         self.index_dir.mkdir(parents=True, exist_ok=True)
         self.data_dir.mkdir(parents=True, exist_ok=True)
 

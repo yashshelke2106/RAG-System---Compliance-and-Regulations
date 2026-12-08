@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pickle
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
@@ -62,12 +63,32 @@ class FaissStore:
         return store
 
     # ---- query ----------------------------------------------------------
-    def search(self, query: str, top_k: int) -> list[tuple[Chunk, float]]:
-        q = embed_query(query).reshape(1, -1)
-        scores, ids = self.index.search(q, min(top_k, len(self.chunks)))
-        results: list[tuple[Chunk, float]] = []
-        for cid, score in zip(ids[0], scores[0]):
-            if cid == -1:
-                continue
-            results.append((self.chunks[int(cid)], float(score)))
-        return results
+    def search(
+        self,
+        query: str,
+        top_k: int,
+        allow: Callable[[Chunk], bool] | None = None,
+        query_vec: np.ndarray | None = None,
+    ) -> list[tuple[Chunk, float]]:
+        """Dense search with an ACL filter. FAISS flat indexes can't filter natively,
+        so we over-fetch and filter, widening to the full index if too few results
+        survive. (In production use a vector DB with metadata pre-filtering, e.g.
+        pgvector WHERE clauses or Qdrant payload filters.)"""
+        q = (query_vec if query_vec is not None else embed_query(query)).reshape(1, -1)
+        n = len(self.chunks)
+        fetch = min(n, top_k if allow is None else top_k * 5)
+        while True:
+            scores, ids = self.index.search(q, fetch)
+            results: list[tuple[Chunk, float]] = []
+            for cid, score in zip(ids[0], scores[0]):
+                if cid == -1:
+                    continue
+                ch = self.chunks[int(cid)]
+                if allow is not None and not allow(ch):
+                    continue
+                results.append((ch, float(score)))
+                if len(results) >= top_k:
+                    return results
+            if fetch >= n:
+                return results
+            fetch = n

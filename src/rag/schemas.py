@@ -14,6 +14,8 @@ class Chunk:
     doc_title: str       # human title (e.g., "Anti-Money-Laundering Policy")
     section: str         # e.g., "§4.2" or "4.2 Customer Due Diligence"
     page: int            # 1-based page number in the source PDF
+    # Roles allowed to retrieve this chunk. ("*",) = everyone. Set at ingest from config/acl.json.
+    allowed_roles: tuple[str, ...] = ("*",)
 
     def citation(self) -> str:
         """Human-readable source tag, e.g. 'AML Policy §4.2, page 3'."""
@@ -43,18 +45,46 @@ class Citation:
 
 
 @dataclass
+class CitationReport:
+    """Result of checking the generated answer's [n] markers against the passages."""
+    status: str = "uncited"                 # verified | partial | uncited
+    valid_markers: list[int] = field(default_factory=list)
+    invalid_markers: list[int] = field(default_factory=list)   # [n] beyond the passages given
+    uncited_sentences: list[str] = field(default_factory=list)
+    unsupported: list[dict[str, Any]] = field(default_factory=list)  # {sentence, marker, support}
+
+
+@dataclass
+class Usage:
+    model: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float | None = None
+
+
+@dataclass
 class Answer:
     question: str
     answer: str
     refused: bool
     citations: list[Citation] = field(default_factory=list)
     top_score: float = 0.0
+    refusal_reason: str | None = None       # low_retrieval_score | model_insufficient | uncited
+    request_id: str = ""
+    citation_report: CitationReport | None = None
+    usage: Usage = field(default_factory=Usage)
+    latency_ms: dict[str, float] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "request_id": self.request_id,
             "question": self.question,
             "answer": self.answer,
             "refused": self.refused,
+            "refusal_reason": self.refusal_reason,
             "top_score": self.top_score,
             "citations": [asdict(c) for c in self.citations],
+            "citation_report": asdict(self.citation_report) if self.citation_report else None,
+            "usage": asdict(self.usage),
+            "latency_ms": self.latency_ms,
         }

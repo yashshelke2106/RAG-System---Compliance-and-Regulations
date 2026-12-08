@@ -1,0 +1,32 @@
+from eval.metrics import (gold_ranks, hit_at, keywords_present, ndcg_at, recall_at,
+                          reciprocal_rank, refusal_prf, threshold_sweep)
+
+GOLD = [{"doc": "A.pdf", "section": "§4.1"}, {"doc": "A.pdf", "section": "§4.2"}]
+
+
+def test_rank_metrics():
+    ret = [("B.pdf", "§1"), ("A.pdf", "§4.2"), ("A.pdf", "§4.1")]
+    ranks = gold_ranks(ret, GOLD)
+    assert ranks == [2, 3]
+    assert hit_at(ranks, 1) == 0 and hit_at(ranks, 3) == 1
+    assert reciprocal_rank(ranks) == 0.5
+    assert recall_at(ret, GOLD, 2) == 0.5 and recall_at(ret, GOLD, 3) == 1.0
+    assert 0 < ndcg_at(ret, GOLD, 3) < 1
+
+
+def test_ndcg_perfect_and_duplicate_sections():
+    assert ndcg_at([("A.pdf", "§4.1"), ("A.pdf", "§4.2")], GOLD, 5) == 1.0
+    # two chunks from the same gold section shouldn't double count
+    assert ndcg_at([("A.pdf", "§4.1"), ("A.pdf", "§4.1")], GOLD, 5) < 1.0
+
+
+def test_refusal_prf_and_sweep():
+    r = refusal_prf([True, True, False, False], [True, False, True, False])
+    assert r["precision"] == 0.5 and r["recall"] == 0.5
+    rows = threshold_sweep([0.9, 0.8], [0.1, 0.3], [0.2, 0.5])
+    assert rows[1]["f1"] == 1.0 and rows[0]["recall"] == 0.5
+
+
+def test_keywords():
+    assert keywords_present("Report within 24 Hours.", ["24 hours"])
+    assert not keywords_present("Report soon.", ["24 hours"])

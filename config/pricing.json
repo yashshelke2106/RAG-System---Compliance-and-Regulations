@@ -1,0 +1,17 @@
+{
+  "_comment": "USD per 1M tokens. VERIFY against the provider's current pricing page before quoting costs; null = unknown (cost logged as null). Local models cost 0 in API terms.",
+  "models": {
+    "google/flan-t5-base": {
+      "input": 0.0,
+      "output": 0.0
+    },
+    "claude-haiku-5-5": {
+      "input": null,
+      "output": null
+    },
+    "gpt-4o-mini": {
+      "input": null,
+      "output": null
+    }
+  }
+}

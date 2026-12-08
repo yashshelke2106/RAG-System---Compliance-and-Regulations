@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
+from .access import load_acl, roles_for_doc
 from .chunking import PageText, chunk_pages
 from .config import settings
 from .schemas import Chunk
@@ -31,8 +32,9 @@ def chunk_id_for(doc_id: str, page: int, section: str, idx: int) -> str:
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
 
-def ingest_pdf(path: Path) -> list[Chunk]:
+def ingest_pdf(path: Path, acl: dict | None = None) -> list[Chunk]:
     doc_id = path.name
+    allowed = roles_for_doc(doc_id, acl if acl is not None else load_acl())
     title = _doc_title(doc_id)
     pages = read_pdf_pages(path)
     raw_chunks = chunk_pages(pages, settings.chunk_size, settings.chunk_overlap)
@@ -46,6 +48,7 @@ def ingest_pdf(path: Path) -> list[Chunk]:
                 doc_title=title,
                 section=rc["section"],
                 page=rc["page"],
+                allowed_roles=allowed,
             )
         )
     return chunks
@@ -57,6 +60,7 @@ def ingest_dir(data_dir: Path | None = None) -> list[Chunk]:
     pdfs = sorted(data_dir.glob("*.pdf"))
     if not pdfs:
         raise FileNotFoundError(f"No PDFs found in {data_dir}")
+    acl = load_acl()
     for pdf in pdfs:
-        all_chunks.extend(ingest_pdf(pdf))
+        all_chunks.extend(ingest_pdf(pdf, acl))
     return all_chunks

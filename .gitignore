@@ -25,3 +25,6 @@ storage/*
 # OS
 .DS_Store
 Thumbs.db
+
+# Eval run logs (keep latest.md / latest.json)
+eval/results/eval_queries.jsonl
