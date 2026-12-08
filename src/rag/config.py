@@ -15,7 +15,18 @@ def _load_dotenv(path: Path) -> None:
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, val = line.partition("=")
-        os.environ.setdefault(key.strip(), val.strip())
+        os.environ.setdefault(key.strip(), _parse_value(val))
+
+
+def _parse_value(val: str) -> str:
+    """`KEY=value  # comment` -> value; quoted values keep '#' and spaces."""
+    val = val.strip()
+    if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+        return val[1:-1]
+    for i, ch in enumerate(val):
+        if ch == "#" and (i == 0 or val[i - 1].isspace()):
+            return val[:i].strip()
+    return val
 
 
 # Project root = two levels up from this file (src/rag/config.py -> project root)
