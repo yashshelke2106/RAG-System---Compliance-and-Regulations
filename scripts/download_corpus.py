@@ -33,6 +33,7 @@ def _get(url: str, timeout: int = 180, tries: int = 4) -> bytes:
     import gzip
     import time
     import urllib.error
+    import urllib.request
 
     for attempt in range(tries):
         try:
