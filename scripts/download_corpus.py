@@ -6,9 +6,9 @@
 Documents (all free to download from their official sources; licences below):
   * Understanding-Deep-Learning.pdf - Simon J.D. Prince, MIT Press (CC BY-NC-ND 4.0)
   * Algorithms-Erickson.pdf         - Jeff Erickson, Algorithms (CC BY 4.0)
-  * KYC-AML-Compendium.pdf          - merged: FFIEC BSA/AML Examination Manual 2014
-                                      (US government work, public domain) + RBI Master
-                                      Direction on KYC, 2016 (updated July 2018)
+  * KYC-AML-Compendium.pdf          - merged: FFIEC BSA/AML Examination Manual (US
+                                      government work, public domain) + FATF Recommendations
+                                      + RBI Master Direction on KYC (whichever parts download)
 
 Writes data/raw/MANIFEST.json (source URL, sha256, pages) so runs are reproducible.
 Each document lists several URLs; the first that returns a valid PDF wins.
@@ -66,16 +66,21 @@ SOURCES: dict[str, dict] = {
     },
     "KYC-AML-Compendium.pdf": {
         "parts": [
-            {"name": "FFIEC BSA/AML Examination Manual (2014)", "min_pages": 300, "urls": [
+            {"name": "FFIEC BSA/AML Examination Manual", "min_pages": 250, "urls": [
                 "https://www.ffiec.gov/bsa_aml_infobase/documents/BSA_AML_Man_2014_v2.pdf",
-                "https://fintechfutures.com/files/2014/12/BSA_AML_Man_2014.pdf",
-                "https://web.archive.org/web/2019/https://www.ffiec.gov/bsa_aml_infobase/documents/BSA_AML_Man_2014_v2.pdf",
+                "https://www.flofr.gov/sitePages/documents/69U100/FFIEC%20BSA%20AML%20Manual%20April%202020.pdf",
+                "https://archive.fdic.gov/view/fdic/4074/fdic_4074_DS3.pdf",
+                "https://corpora.tika.apache.org/base/docs/govdocs1/923/923279.pdf",
             ]},
-            {"name": "RBI Master Direction - KYC Direction, 2016 (updated 2018)", "min_pages": 30, "urls": [
+            {"name": "FATF Recommendations (International Standards on Combating ML/TF)", "min_pages": 100, "urls": [
+                "https://www.fatf-gafi.org/content/dam/fatf-gafi/recommendations/FATF%20Recommendations%202012.pdf.coredownload.inline.pdf",
+                "https://www.fatf-gafi.org/content/dam/fatf-gafi/recommendations/FATF%20Recommendations%202012.pdf.coredownload.pdf",
+            ]},
+            {"name": "RBI Master Direction - KYC Direction, 2016", "min_pages": 30, "urls": [
                 "https://rbidocs.rbi.org.in/rdocs/notification/PDFs/18MDKYCD8E68EB13629A4A82BE8E06E606C57E57.PDF",
             ]},
         ],
-        "licence": "FFIEC: public domain (US government); RBI: official publication", "min_pages": 300,
+        "licence": "FFIEC: public domain (US government); FATF and RBI: official publications", "min_pages": 300,
     },
 }
 
@@ -97,7 +102,8 @@ def _fetch_first(urls: list[str], min_pages: int) -> tuple[bytes, str, int]:
             n = _valid_pdf(data, min_pages)
             if n:
                 return data, url, n
-            print(f"    not a valid PDF with >= {min_pages} pages")
+            print(f"    not a valid PDF with >= {min_pages} pages "
+                  f"(got {len(data)} bytes, starts {data[:60]!r})")
         except Exception as e:  # noqa: BLE001
             print(f"    failed: {e}")
     return b"", "", 0
