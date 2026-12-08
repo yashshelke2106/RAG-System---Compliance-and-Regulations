@@ -28,10 +28,29 @@ RAW = ROOT / "data" / "raw"
 UA = {"User-Agent": "Mozilla/5.0 (compliance-rag corpus downloader; research use)"}
 
 
-def _get(url: str, timeout: int = 180) -> bytes:
-    req = urllib.request.Request(url, headers=UA)  # noqa: S310 (fixed https URLs)
-    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 (fixed https URLs)
-        return r.read()
+def _get(url: str, timeout: int = 180, tries: int = 4) -> bytes:
+    """GET with retries on throttling (429/5xx, refused connections) and transparent
+    gzip decoding (the Wayback Machine sometimes serves gzip-encoded PDFs)."""
+    import gzip
+    import time
+    import urllib.error
+
+    for attempt in range(tries):
+        try:
+            req = urllib.request.Request(url, headers=UA)  # noqa: S310 (fixed https URLs)
+            with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
+                data = r.read()
+            return gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or attempt == tries - 1:
+                raise
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
+            if attempt == tries - 1:
+                raise
+        wait = 15 * (attempt + 1)
+        print(f"    throttled/unreachable, retrying in {wait}s")
+        time.sleep(wait)
+    raise RuntimeError("unreachable")
 
 
 def _udl_release_urls() -> list[str]:
