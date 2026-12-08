@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+
 from src.rag.hybrid_retriever import reciprocal_rank_fusion
 
 

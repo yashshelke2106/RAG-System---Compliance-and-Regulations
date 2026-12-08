@@ -1,0 +1,21 @@
+[project]
+name = "compliance-rag"
+version = "0.3.0"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+markers = ["integration: needs a Postgres+pgvector database (TEST_DATABASE_URL)"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+ignore = ["S101", "S311", "S608", "B008", "UP007", "B905", "UP031", "S301", "S324"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E501"]
+"eval/*" = ["E501", "E702"]
+"scripts/*" = ["E501"]

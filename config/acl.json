@@ -1,0 +1,17 @@
+{
+  "_comment": "doc_id -> roles allowed to retrieve it. 'default' applies to unlisted docs. 'admin' always sees everything.",
+  "documents": {
+    "default": [
+      "*"
+    ],
+    "KYC-AML-Compendium.pdf": [
+      "aml_analyst"
+    ],
+    "Understanding-Deep-Learning.pdf": [
+      "*"
+    ],
+    "Algorithms-Erickson.pdf": [
+      "*"
+    ]
+  }
+}

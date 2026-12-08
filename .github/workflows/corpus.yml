@@ -1,0 +1,36 @@
+name: corpus
+# Downloads the large-PDF corpus, inspects it, and runs the retrieval eval on it.
+on:
+  push:
+    branches: ["upgrade/**"]
+    paths: ["scripts/download_corpus.py", "scripts/inspect_corpus.py", "scripts/label_gold.py",
+            "src/rag/chunking.py", "src/rag/ingest.py", "eval/**", ".github/workflows/corpus.yml"]
+  workflow_dispatch:
+
+jobs:
+  corpus-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      HF_HOME: /home/runner/.cache/huggingface
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            /home/runner/.cache/huggingface
+            data/raw
+          key: corpus-v1-${{ hashFiles('requirements.txt') }}
+          restore-keys: corpus-v1-
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -r requirements-dev.txt
+      - run: python -m scripts.download_corpus
+      - run: cat data/raw/MANIFEST.json
+      - run: python -m scripts.inspect_corpus
+      - run: python -m src.rag.cli build
+      - run: python -m eval.evaluate --retrieval-only --chunk-sweep
+      - run: cat eval/results/latest.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: corpus-eval, path: eval/results/latest.*}

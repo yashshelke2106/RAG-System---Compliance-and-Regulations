@@ -1,0 +1,180 @@
+"""Postgres-backed index: pgvector (HNSW, cosine) + full-text search + SQL ACL.
+
+Access control is a WHERE clause on chunks.allowed_roles, so restricted rows are
+excluded by the database itself, inside both the vector and the text search.
+
+Ingestion is incremental: each PDF is hashed; unchanged files are skipped,
+changed files are re-chunked and replaced in one transaction (version + 1), ACL
+changes without content changes only rewrite the roles, and --prune removes
+documents that are no longer in the data folder.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from .access import Principal, load_acl, roles_for_doc
+from .config import settings
+from .schemas import Chunk
+
+log = logging.getLogger(__name__)
+
+_COLS = "chunk_id, text, doc_id, doc_title, section, page, allowed_roles, page_end"
+_WORD = re.compile(r"[a-z0-9]+")
+
+
+def _acl_clause(principal: Principal | None) -> tuple[str, list]:
+    if principal is None:
+        return "FALSE", []
+    if principal.is_admin:
+        return "TRUE", []
+    return "(allowed_roles && %s::text[] OR '*' = ANY(allowed_roles))", [sorted(principal.roles)]
+
+
+def _row_to_chunk(r) -> Chunk:
+    return Chunk(chunk_id=r[0], text=r[1], doc_id=r[2], doc_title=r[3], section=r[4],
+                 page=r[5], allowed_roles=tuple(r[6]), page_end=r[7] or r[5])
+
+
+def or_tsquery(query: str) -> str:
+    """Natural-language questions rarely contain every term of the answer, so the
+    lexical query ORs the words (BM25-like) instead of websearch_to_tsquery's AND."""
+    words = [w for w in _WORD.findall(query.lower()) if len(w) > 1]
+    return " | ".join(dict.fromkeys(words))
+
+
+@dataclass
+class SyncReport:
+    added: list[str] = field(default_factory=list)
+    updated: list[str] = field(default_factory=list)
+    acl_changed: list[str] = field(default_factory=list)
+    unchanged: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+
+
+class PgIndex:
+    def __init__(
+        self,
+        pool=None,
+        embed_texts: Callable[[list[str]], np.ndarray] | None = None,
+        embed_query: Callable[[str], np.ndarray] | None = None,
+    ) -> None:
+        from .db import get_pool
+
+        self.pool = pool or get_pool()
+        if embed_texts is None or embed_query is None:
+            from . import embeddings
+
+            embed_texts = embed_texts or embeddings.embed_texts
+            embed_query = embed_query or embeddings.embed_query
+        self._embed_texts, self._embed_query = embed_texts, embed_query
+
+    # ---- search ------------------------------------------------------------
+    def dense(self, query, top_k, principal):
+        where, params = _acl_clause(principal)
+        vec = np.asarray(self._embed_query(query), dtype="float32")
+        sql = (f"SELECT {_COLS}, 1 - (embedding <=> %s) AS score FROM chunks "
+               f"WHERE {where} ORDER BY embedding <=> %s LIMIT %s")
+        with self.pool.connection() as conn:
+            rows = conn.execute(sql, [vec, *params, vec, top_k]).fetchall()
+        return [(_row_to_chunk(r), float(r[8])) for r in rows]
+
+    def lexical(self, query, top_k, principal):
+        tsq = or_tsquery(query)
+        if not tsq:
+            return []
+        where, params = _acl_clause(principal)
+        sql = (f"SELECT {_COLS}, ts_rank_cd(tsv, q) AS score "
+               f"FROM chunks, to_tsquery('english', %s) q "
+               f"WHERE tsv @@ q AND {where} ORDER BY score DESC LIMIT %s")
+        with self.pool.connection() as conn:
+            rows = conn.execute(sql, [tsq, *params, top_k]).fetchall()
+        return [(_row_to_chunk(r), float(r[8])) for r in rows]
+
+    def n_chunks(self) -> int:
+        with self.pool.connection() as conn:
+            return conn.execute("SELECT count(*) FROM chunks").fetchone()[0]
+
+    def version(self) -> str:
+        """Changes whenever any document's content or ACL changes -> cache invalidation."""
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT doc_id, version, array_to_string(allowed_roles, ',') FROM documents ORDER BY doc_id"
+            ).fetchall()
+        return hashlib.sha1(repr(rows).encode()).hexdigest()[:12]
+
+    def ping(self) -> bool:
+        try:
+            with self.pool.connection() as conn:
+                conn.execute("SELECT 1")
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def documents(self) -> list[dict]:
+        with self.pool.connection() as conn:
+            rows = conn.execute(
+                "SELECT doc_id, title, version, allowed_roles, n_chunks, ingested_at FROM documents ORDER BY doc_id"
+            ).fetchall()
+        return [dict(zip(["doc_id", "title", "version", "allowed_roles", "n_chunks", "ingested_at"], r))
+                for r in rows]
+
+    # ---- ingestion -----------------------------------------------------------
+    def sync(self, data_dir: Path | None = None, prune: bool = False) -> SyncReport:
+        from .ingest import ingest_pdf
+
+        data_dir = Path(data_dir) if data_dir else settings.data_dir
+        acl = load_acl()
+        report = SyncReport()
+        pdfs = sorted(data_dir.glob("*.pdf"))
+        with self.pool.connection() as conn:
+            existing = {r[0]: (r[1], list(r[2]), r[3]) for r in conn.execute(
+                "SELECT doc_id, sha256, allowed_roles, version FROM documents")}
+
+        for pdf in pdfs:
+            doc_id, sha = pdf.name, hashlib.sha256(pdf.read_bytes()).hexdigest()
+            roles = list(roles_for_doc(doc_id, acl))
+            old = existing.get(doc_id)
+            if old and old[0] == sha:
+                if sorted(old[1]) != sorted(roles):
+                    with self.pool.connection() as conn, conn.transaction():
+                        conn.execute("UPDATE documents SET allowed_roles=%s, version=version+1 "
+                                     "WHERE doc_id=%s", (roles, doc_id))
+                        conn.execute("UPDATE chunks SET allowed_roles=%s WHERE doc_id=%s", (roles, doc_id))
+                    report.acl_changed.append(doc_id)
+                else:
+                    report.unchanged.append(doc_id)
+                continue
+
+            chunks = ingest_pdf(pdf, acl)
+            vecs = self._embed_texts([c.text for c in chunks]) if chunks else []
+            version = (old[2] + 1) if old else 1
+            with self.pool.connection() as conn, conn.transaction():
+                conn.execute("DELETE FROM documents WHERE doc_id=%s", (doc_id,))  # cascades to chunks
+                conn.execute(
+                    "INSERT INTO documents (doc_id, title, sha256, version, allowed_roles, n_pages, n_chunks) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                    (doc_id, chunks[0].doc_title if chunks else pdf.stem, sha, version, roles,
+                     max((c.page for c in chunks), default=0), len(chunks)))
+                with conn.cursor() as cur:
+                    cur.executemany(
+                        "INSERT INTO chunks (chunk_id, doc_id, doc_title, section, page, page_end, text, "
+                        "allowed_roles, embedding) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                        [(c.chunk_id, c.doc_id, c.doc_title, c.section, c.page, c.page_end or c.page, c.text,
+                          roles, np.asarray(v, dtype="float32")) for c, v in zip(chunks, vecs)])
+            (report.updated if old else report.added).append(doc_id)
+            log.info("ingested %s v%d (%d chunks)", doc_id, version, len(chunks))
+
+        if prune:
+            gone = sorted(set(existing) - {p.name for p in pdfs})
+            if gone:
+                with self.pool.connection() as conn, conn.transaction():
+                    conn.execute("DELETE FROM documents WHERE doc_id = ANY(%s)", (gone,))
+                report.removed = gone
+        return report

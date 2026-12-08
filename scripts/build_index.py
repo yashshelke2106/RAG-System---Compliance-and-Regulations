@@ -7,9 +7,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.rag.ingest import ingest_dir            # noqa: E402
-from src.rag.vector_store import FaissStore      # noqa: E402
-from src.rag.bm25_store import BM25Store         # noqa: E402
+from src.rag.bm25_store import BM25Store  # noqa: E402
+from src.rag.ingest import ingest_dir  # noqa: E402
+from src.rag.vector_store import FaissStore  # noqa: E402
 
 
 def main() -> None:

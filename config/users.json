@@ -1,0 +1,26 @@
+{
+  "_comment": "Keys are sha256 hashes. DEMO keys (documented in README): demo-aml-key, demo-privacy-key, demo-admin-key. Entries with demo=true are rejected when APP_ENV=prod. Create real keys: python -m src.rag.cli add-user.",
+  "users": {
+    "ff9590130292b27095c963604cee36b2e26e8663fc1d730d116312e611300f96": {
+      "user_id": "aml.analyst",
+      "roles": [
+        "aml_analyst"
+      ],
+      "demo": true
+    },
+    "da614b481d7879be5272cf74d403899dcf7e5c74504a8b5d17de6c7c35ad16eb": {
+      "user_id": "privacy.officer",
+      "roles": [
+        "privacy_officer"
+      ],
+      "demo": true
+    },
+    "ac5bb3526d3be432ba19fb1fc0712d350c160bd2169cd24401c9fcaeaac2d860": {
+      "user_id": "compliance.admin",
+      "roles": [
+        "admin"
+      ],
+      "demo": true
+    }
+  }
+}

@@ -1,21 +1,29 @@
-# Core RAG pipeline (all local, no external API keys required)
-faiss-cpu>=1.7.4
-sentence-transformers>=2.6.0
-rank-bm25>=0.2.2
-transformers>=4.40.0
-torch>=2.1.0
+# Runtime. Install CPU-only torch first to avoid ~2GB of CUDA wheels:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.1,<3
+sentence-transformers>=2.6,<4
+transformers>=4.40,<5
+faiss-cpu>=1.7.4,<2
+rank-bm25>=0.2.2,<0.3
+numpy>=1.26,<3
+pypdf>=4.0,<6
+pymupdf>=1.24,<2         # better word spacing on books; PDF_EXTRACTOR=pypdf to opt out (AGPL)
 
-# PDF ingestion
-pypdf>=4.0.0
-reportlab>=4.0.0            # only needed to (re)generate the sample corpus
+# Service
+fastapi>=0.110,<1
+uvicorn[standard]>=0.29,<1
+pydantic>=2.6,<3
+typer>=0.12,<1
+rich>=13.7,<15
+prometheus-client>=0.20,<1
+PyJWT>=2.8,<3
 
-# API + CLI
-fastapi>=0.110.0
-uvicorn[standard]>=0.29.0
-pydantic>=2.6.0
-typer>=0.12.0
-rich>=13.7.0
+# Postgres + Redis
+psycopg[binary]>=3.1,<4
+psycopg-pool>=3.2,<4
+pgvector>=0.2.5,<0.5
+redis>=5.0,<7
 
-# Eval + tests
-pytest>=8.0.0
-numpy>=1.26.0
+# API generators (used when LLM_BACKEND=auto finds a key, or forced)
+anthropic>=0.40,<1
+openai>=1.40,<3

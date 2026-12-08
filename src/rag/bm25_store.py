@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pickle
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from .config import settings
@@ -37,7 +38,7 @@ class BM25Store:
             pickle.dump({"bm25": self.bm25, "chunks": self.chunks}, f)
 
     @classmethod
-    def load(cls, index_dir: Path | None = None) -> "BM25Store":
+    def load(cls, index_dir: Path | None = None) -> BM25Store:
         index_dir = Path(index_dir) if index_dir else settings.index_dir
         path = index_dir / _BM25_FILE
         if not path.exists():
@@ -49,12 +50,17 @@ class BM25Store:
         store.chunks = data["chunks"]
         return store
 
-    def search(self, query: str, top_k: int) -> list[tuple[Chunk, float]]:
+    def search(
+        self, query: str, top_k: int, allow: Callable[[Chunk], bool] | None = None
+    ) -> list[tuple[Chunk, float]]:
+        """BM25 scores every chunk anyway, so the ACL filter is applied before ranking."""
         scores = self.bm25.get_scores(tokenize(query))
         ranked = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
         out: list[tuple[Chunk, float]] = []
-        for i in ranked[:top_k]:
-            if scores[i] <= 0:
+        for i in ranked:
+            if len(out) >= top_k or scores[i] <= 0:
+                break
+            if allow is not None and not allow(self.chunks[i]):
                 continue
             out.append((self.chunks[i], float(scores[i])))
         return out

@@ -1,0 +1,65 @@
+# docker compose up --build        -> API on http://localhost:8000
+# Put real secrets in .env (see .env.example); never commit it.
+x-app-env: &app-env
+  APP_ENV: ${APP_ENV:-dev}
+  STORE_BACKEND: postgres
+  DATABASE_URL: postgresql://crag:${POSTGRES_PASSWORD:-crag}@db:5432/crag
+  REDIS_URL: redis://redis:6379/0
+  EMBEDDING_DIM: "384"
+  JWT_SECRET: ${JWT_SECRET:-}
+  LLM_BACKEND: ${LLM_BACKEND:-auto}
+  LLM_MODEL: ${LLM_MODEL:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-none}
+  STRICT_CITATIONS: ${STRICT_CITATIONS:-false}
+  REFUSAL_THRESHOLD: ${REFUSAL_THRESHOLD:-0.15}
+  RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-30}
+  METRICS_TOKEN: ${METRICS_TOKEN:-}
+  LOG_QUESTION_TEXT: ${LOG_QUESTION_TEXT:-true}
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: crag
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-crag}
+      POSTGRES_DB: crag
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U crag -d crag"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One-shot: download the corpus if missing, migrate, incremental ingest, then exit.
+  ingest:
+    build: .
+    environment: *app-env
+    command: ["sh", "-c", "python -m scripts.download_corpus && python -m src.rag.cli ingest --prune"]
+    volumes: ["./data/raw:/app/data/raw", "./config:/app/config:ro"]
+    depends_on:
+      db: {condition: service_healthy}
+
+  api:
+    build: .
+    environment: *app-env
+    ports: ["8000:8000"]
+    volumes: ["./config:/app/config:ro"]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      ingest: {condition: service_completed_successfully}
+    restart: unless-stopped
+
+volumes:
+  pgdata:
