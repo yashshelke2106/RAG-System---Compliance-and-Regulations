@@ -25,7 +25,7 @@ from .schemas import Chunk
 
 log = logging.getLogger(__name__)
 
-_COLS = "chunk_id, text, doc_id, doc_title, section, page, allowed_roles"
+_COLS = "chunk_id, text, doc_id, doc_title, section, page, allowed_roles, page_end"
 _WORD = re.compile(r"[a-z0-9]+")
 
 
@@ -39,7 +39,7 @@ def _acl_clause(principal: Principal | None) -> tuple[str, list]:
 
 def _row_to_chunk(r) -> Chunk:
     return Chunk(chunk_id=r[0], text=r[1], doc_id=r[2], doc_title=r[3], section=r[4],
-                 page=r[5], allowed_roles=tuple(r[6]))
+                 page=r[5], allowed_roles=tuple(r[6]), page_end=r[7] or r[5])
 
 
 def or_tsquery(query: str) -> str:
@@ -83,7 +83,7 @@ class PgIndex:
                f"WHERE {where} ORDER BY embedding <=> %s LIMIT %s")
         with self.pool.connection() as conn:
             rows = conn.execute(sql, [vec, *params, vec, top_k]).fetchall()
-        return [(_row_to_chunk(r), float(r[7])) for r in rows]
+        return [(_row_to_chunk(r), float(r[8])) for r in rows]
 
     def lexical(self, query, top_k, principal):
         tsq = or_tsquery(query)
@@ -95,7 +95,7 @@ class PgIndex:
                f"WHERE tsv @@ q AND {where} ORDER BY score DESC LIMIT %s")
         with self.pool.connection() as conn:
             rows = conn.execute(sql, [tsq, *params, top_k]).fetchall()
-        return [(_row_to_chunk(r), float(r[7])) for r in rows]
+        return [(_row_to_chunk(r), float(r[8])) for r in rows]
 
     def n_chunks(self) -> int:
         with self.pool.connection() as conn:
@@ -164,10 +164,10 @@ class PgIndex:
                      max((c.page for c in chunks), default=0), len(chunks)))
                 with conn.cursor() as cur:
                     cur.executemany(
-                        "INSERT INTO chunks (chunk_id, doc_id, doc_title, section, page, text, "
-                        "allowed_roles, embedding) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
-                        [(c.chunk_id, c.doc_id, c.doc_title, c.section, c.page, c.text, roles,
-                          np.asarray(v, dtype="float32")) for c, v in zip(chunks, vecs)])
+                        "INSERT INTO chunks (chunk_id, doc_id, doc_title, section, page, page_end, text, "
+                        "allowed_roles, embedding) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                        [(c.chunk_id, c.doc_id, c.doc_title, c.section, c.page, c.page_end or c.page, c.text,
+                          roles, np.asarray(v, dtype="float32")) for c, v in zip(chunks, vecs)])
             (report.updated if old else report.added).append(doc_id)
             log.info("ingested %s v%d (%d chunks)", doc_id, version, len(chunks))
 

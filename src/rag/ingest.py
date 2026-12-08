@@ -16,15 +16,25 @@ def _doc_title(doc_id: str) -> str:
     return stem.replace("-", " ").replace("_", " ").strip()
 
 
-def read_pdf_pages(path: Path) -> list[PageText]:
+def read_pdf_pages(path: Path, extractor: str | None = None) -> list[PageText]:
+    """Per-page text. PDF_EXTRACTOR=pymupdf (default when installed) keeps word spacing
+    much better than pypdf on books set with tight kerning; pypdf is the fallback."""
+    import os
+
+    extractor = (extractor or os.environ.get("PDF_EXTRACTOR", "auto")).lower()
+    if extractor in ("auto", "pymupdf"):
+        try:
+            import fitz  # PyMuPDF
+
+            with fitz.open(str(path)) as doc:
+                return [PageText(page=i, text=pg.get_text("text") or "") for i, pg in enumerate(doc, start=1)]
+        except ImportError:
+            if extractor == "pymupdf":
+                raise
     from pypdf import PdfReader
 
     reader = PdfReader(str(path))
-    pages: list[PageText] = []
-    for i, page in enumerate(reader.pages, start=1):
-        text = page.extract_text() or ""
-        pages.append(PageText(page=i, text=text))
-    return pages
+    return [PageText(page=i, text=page.extract_text() or "") for i, page in enumerate(reader.pages, start=1)]
 
 
 def chunk_id_for(doc_id: str, page: int, section: str, idx: int) -> str:
@@ -51,6 +61,7 @@ def ingest_pdf(path: Path, acl: dict | None = None, chunk_size: int | None = Non
                 section=rc["section"],
                 page=rc["page"],
                 allowed_roles=allowed,
+                page_end=rc.get("page_end", rc["page"]),
             )
         )
     return chunks

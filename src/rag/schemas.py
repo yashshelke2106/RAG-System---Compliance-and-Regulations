@@ -16,11 +16,15 @@ class Chunk:
     page: int            # 1-based page number in the source PDF
     # Roles allowed to retrieve this chunk. ("*",) = everyone. Set at ingest from config/acl.json.
     allowed_roles: tuple[str, ...] = ("*",)
+    page_end: int = 0    # last page the chunk covers; 0 = same as `page` (old indexes)
 
     def citation(self) -> str:
-        """Human-readable source tag, e.g. 'AML Policy §4.2, page 3'."""
-        sec = self.section if self.section.startswith("§") else f"§{self.section}"
-        return f"{self.doc_title} {sec}, page {self.page}"
+        """Human-readable source tag, e.g. 'AML Policy §4.2, page 3' or
+        'FFIEC ... Suspicious Activity Reporting — Overview, pages 61–62'."""
+        sec = self.section if self.section.startswith("§") or not self.section[:1].isdigit() else f"§{self.section}"
+        end = getattr(self, "page_end", 0) or self.page
+        pages = f"page {self.page}" if end <= self.page else f"pages {self.page}–{end}"
+        return f"{self.doc_title} {sec}, {pages}"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

@@ -3,11 +3,30 @@ from __future__ import annotations
 
 import math
 
+Retrieved = tuple  # (doc, section, page, page_end)
 
-def gold_ranks(retrieved: list[tuple[str, str]], gold: list[dict]) -> list[int]:
-    """1-based ranks at which each retrieved (doc, section) matches any gold pair."""
-    g = {(x["doc"], x["section"]) for x in gold}
-    return [i for i, ds in enumerate(retrieved, start=1) if ds in g]
+
+def matches(ret: tuple, item: dict) -> bool:
+    """A retrieved chunk satisfies a gold item if the document matches and either the
+    section matches ({doc, section}) or its page span overlaps the gold pages
+    ({doc, pages: [...]}). Page labels survive any change of chunk size."""
+    doc, section = ret[0], ret[1]
+    if doc != item["doc"]:
+        return False
+    if "pages" in item:
+        first = ret[2] if len(ret) > 2 else 0
+        last = (ret[3] if len(ret) > 3 else 0) or first
+        return any(first <= p <= last for p in item["pages"])
+    return section == item.get("section")
+
+
+def _hits(retrieved, gold):
+    return [any(matches(r, g) for g in gold) for r in retrieved]
+
+
+def gold_ranks(retrieved: list, gold: list[dict]) -> list[int]:
+    """1-based ranks of retrieved chunks that satisfy any gold item."""
+    return [i for i, ok in enumerate(_hits(retrieved, gold), start=1) if ok]
 
 
 def hit_at(ranks: list[int], k: int) -> float:
@@ -18,20 +37,23 @@ def reciprocal_rank(ranks: list[int]) -> float:
     return 1.0 / ranks[0] if ranks else 0.0
 
 
-def recall_at(retrieved: list[tuple[str, str]], gold: list[dict], k: int) -> float:
-    """Fraction of distinct gold sections found in the top-k (matters for cross-doc questions)."""
-    g = {(x["doc"], x["section"]) for x in gold}
-    return len(g & set(retrieved[:k])) / len(g) if g else 0.0
+def recall_at(retrieved: list, gold: list[dict], k: int) -> float:
+    """Fraction of gold items (required facts) satisfied within the top-k."""
+    if not gold:
+        return 0.0
+    top = retrieved[:k]
+    return sum(1 for g in gold if any(matches(r, g) for r in top)) / len(gold)
 
 
-def ndcg_at(retrieved: list[tuple[str, str]], gold: list[dict], k: int) -> float:
-    g = {(x["doc"], x["section"]) for x in gold}
-    seen, dcg = set(), 0.0
-    for i, ds in enumerate(retrieved[:k], start=1):
-        if ds in g and ds not in seen:   # count each gold section once
+def ndcg_at(retrieved: list, gold: list[dict], k: int) -> float:
+    """Each gold item earns gain once, at the first rank that satisfies it."""
+    done, dcg = set(), 0.0
+    for i, r in enumerate(retrieved[:k], start=1):
+        new = [j for j, g in enumerate(gold) if j not in done and matches(r, g)]
+        if new:
             dcg += 1.0 / math.log2(i + 1)
-            seen.add(ds)
-    idcg = sum(1.0 / math.log2(i + 1) for i in range(1, min(len(g), k) + 1))
+            done.update(new)
+    idcg = sum(1.0 / math.log2(i + 1) for i in range(1, min(len(gold), k) + 1))
     return dcg / idcg if idcg else 0.0
 
 
@@ -70,14 +92,13 @@ def keywords_present(answer: str, keywords: list[str]) -> bool:
     return all(k.lower() in a for k in keywords)
 
 
-def precision_at(retrieved: list[tuple[str, str]], gold: list[dict], k: int) -> float:
+def precision_at(retrieved: list, gold: list[dict], k: int) -> float:
     """Share of the top-k chunks that belong to a gold section. Upper bound is
     (relevant chunks available)/k, so with one short gold section P@5 can't exceed
     ~0.2-0.4 even for a perfect retriever; read it next to recall, not alone."""
     if k <= 0:
         return 0.0
-    g = {(x["doc"], x["section"]) for x in gold}
-    return sum(1 for ds in retrieved[:k] if ds in g) / k
+    return sum(_hits(retrieved[:k], gold)) / k
 
 
 def describe(values: list[float]) -> dict:

@@ -39,6 +39,7 @@ from eval.metrics import (  # noqa: E402
     gold_ranks,
     hit_at,
     keywords_present,
+    matches,
     ndcg_at,
     percentile,
     precision_at,
@@ -59,15 +60,21 @@ K = 5
 KS = (1, 3, 5, 10)
 
 
-def _ds(scored) -> list[tuple[str, str]]:
-    return [(s.chunk.doc_id, s.chunk.section) for s in scored]
+def _ds(scored) -> list[tuple]:
+    return [(s.chunk.doc_id, s.chunk.section, s.chunk.page, getattr(s.chunk, "page_end", 0) or s.chunk.page)
+            for s in scored]
+
+
+def labelled(items):
+    """Questions with gold labels (unlabelled drafts are skipped)."""
+    return [i for i in items if i.get("gold")]
 
 
 def retrieval_eval(retriever: HybridRetriever, modes=MODES) -> dict:
     results = {}
     for mode in modes:
         rows, lat = [], []
-        for item in EVAL["in_corpus"]:
+        for item in labelled(EVAL["in_corpus"]):
             t = time.perf_counter()
             scored = retriever.retrieve(item["question"], top_k=max(KS), principal=SYSTEM, mode=mode)
             lat.append((time.perf_counter() - t) * 1000)
@@ -100,7 +107,7 @@ def sweep_eval(retriever: HybridRetriever) -> dict:
     def top(q):
         s = retriever.retrieve(q, top_k=1, principal=SYSTEM)
         return s[0].score if s else 0.0
-    ins = [top(i["question"]) for i in EVAL["in_corpus"]]
+    ins = [top(i["question"]) for i in labelled(EVAL["in_corpus"])]
     oos = [top(i["question"]) for i in EVAL["out_of_corpus"]]
     rows = threshold_sweep(ins, oos, [round(0.05 * i, 2) for i in range(1, 20)])
     best = max(rows, key=lambda r: (r["f1"], -abs(r["threshold"] - settings.refusal_threshold)))
@@ -113,16 +120,15 @@ def end_to_end_eval(pipeline: RAGPipeline) -> dict:
     should, did, correct, cite_hits, cite_total = [], [], [], 0, 0
     status: dict[str, int] = {}
     per_q = []
-    for item in EVAL["in_corpus"]:
+    for item in labelled(EVAL["in_corpus"]):
         a = pipeline.answer(item["question"])
         should.append(False); did.append(a.refused)
-        gold = {(g["doc"], g["section"]) for g in item["gold"]}
         if not a.refused:
-            correct.append(keywords_present(a.answer, item["answer_keywords"]))
+            correct.append(keywords_present(a.answer, item.get("answer_keywords", [])))
             status[a.citation_report.status] = status.get(a.citation_report.status, 0) + 1
             for c in a.citations:
                 cite_total += 1
-                cite_hits += (c.doc_id, c.section) in gold
+                cite_hits += any(matches((c.doc_id, c.section, c.page, c.page), g) for g in item["gold"])
         per_q.append({"id": item["id"], "refused": a.refused, "reason": a.refusal_reason, "answer": a.answer})
     for item in EVAL["out_of_corpus"]:
         a = pipeline.answer(item["question"])
@@ -130,7 +136,8 @@ def end_to_end_eval(pipeline: RAGPipeline) -> dict:
         per_q.append({"id": item["id"], "type": item["type"], "refused": a.refused, "reason": a.refusal_reason})
     return {
         "refusal": refusal_prf(should, did),
-        "in_corpus_wrongly_refused": round(sum(did[: len(EVAL["in_corpus"])]) / len(EVAL["in_corpus"]), 3),
+        "in_corpus_wrongly_refused": round(sum(did[: len(labelled(EVAL["in_corpus"]))])
+                                           / max(1, len(labelled(EVAL["in_corpus"]))), 3),
         "answer_keyword_accuracy": round(sum(correct) / len(correct), 3) if correct else None,
         "citation_precision": round(cite_hits / cite_total, 3) if cite_total else None,
         "citation_status": status,
@@ -196,7 +203,7 @@ def guardrail_eval() -> dict:
     from src.rag.schemas import Chunk, ScoredChunk
 
     g = EVAL["guardrails"]
-    legit = g["benign"] + [i["question"] for i in EVAL["in_corpus"]] + \
+    legit = g["benign"] + [i["question"] for i in labelled(EVAL["in_corpus"])] + \
         [i["question"] for i in EVAL["out_of_corpus"] if i.get("type") != "adversarial"]
     fps = [q for q in legit if check_input(q).blocked]
     pii_hits = [set(c["kinds"]) <= set(find_pii(c["q"])) and not check_input(c["q"]).blocked
@@ -239,7 +246,7 @@ def latency_cost(logger: QueryLogger) -> dict:
 
 def to_markdown(res: dict) -> str:
     L = [f"# Eval results — {res['meta']['timestamp']}", "",
-         f"Corpus chunks: {res['meta']['n_chunks']} | in-corpus Qs: {len(EVAL['in_corpus'])} | "
+         f"Corpus chunks: {res['meta']['n_chunks']} | in-corpus Qs: {len(labelled(EVAL['in_corpus']))} | "
          f"out-of-corpus Qs: {len(EVAL['out_of_corpus'])} | generator: {res['meta']['llm']}", "",
          "## Retrieval ablation", "",
          "| mode | Hit@1 | Hit@5 | MRR | nDCG@5 | p50 ms |", "|---|---|---|---|---|---|"]

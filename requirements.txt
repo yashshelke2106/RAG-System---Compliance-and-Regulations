@@ -7,6 +7,7 @@ faiss-cpu>=1.7.4,<2
 rank-bm25>=0.2.2,<0.3
 numpy>=1.26,<3
 pypdf>=4.0,<6
+pymupdf>=1.24,<2         # better word spacing on books; PDF_EXTRACTOR=pypdf to opt out (AGPL)
 
 # Service
 fastapi>=0.110,<1

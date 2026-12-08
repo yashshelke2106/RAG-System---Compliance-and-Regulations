@@ -41,7 +41,7 @@ def index():
 
     with psycopg.connect(URL, autocommit=True) as c:
         c.execute("DROP TABLE IF EXISTS audit_log, chunks, documents, schema_migrations CASCADE")
-    assert migrate(URL, dim=DIM) == ["001_init.sql"]
+    assert migrate(URL, dim=DIM) == ["001_init.sql", "002_page_end.sql"]
     assert migrate(URL, dim=DIM) == []          # idempotent
     pool = ConnectionPool(URL, configure=lambda c: (register_vector(c), c.commit()), open=True)
     yield PgIndex(pool=pool, embed_texts=fake_embed, embed_query=lambda q: fake_embed([q])[0])
@@ -64,7 +64,10 @@ def test_sync_is_incremental(index, data_dir):
     assert r2.unchanged == sorted(r1.added) and not r2.added and index.version() == v1
 
 
-def test_acl_enforced_in_sql(index, data_dir):
+def test_acl_enforced_in_sql(index, data_dir, monkeypatch, tmp_path):
+    acl = tmp_path / "acl.json"
+    acl.write_text('{"documents": {"default": ["*"], "Data-Retention-Privacy-Policy.pdf": ["privacy_officer"]}}')
+    monkeypatch.setattr(settings, "acl_file", acl)
     index.sync(data_dir)
     analyst = Principal("a", frozenset({"aml_analyst"}))
     q = "personal data breach reported supervisory authority 72 hours"
@@ -102,3 +105,9 @@ def test_audit_log_roundtrip(index):
     lg.log({"request_id": "r1", "user_id": "u", "roles": ["admin"], "latency_ms": {"total": 5},
             "usage": {"model": "m", "input_tokens": 1, "output_tokens": 1, "cost_usd": None}, "refused": False})
     assert lg.read()[0]["request_id"] == "r1"
+
+
+def test_page_end_roundtrip(index, data_dir):
+    index.sync(data_dir)
+    hits = index.lexical("enhanced due diligence", 5, SYSTEM)
+    assert hits and all(c.page_end >= c.page for c, _ in hits)

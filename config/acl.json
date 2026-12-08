@@ -4,15 +4,14 @@
     "default": [
       "*"
     ],
-    "AML-Policy.pdf": [
+    "KYC-AML-Compendium.pdf": [
       "aml_analyst"
     ],
-    "KYC-Onboarding-Standard.pdf": [
-      "aml_analyst",
-      "privacy_officer"
+    "Understanding-Deep-Learning.pdf": [
+      "*"
     ],
-    "Data-Retention-Privacy-Policy.pdf": [
-      "privacy_officer"
+    "Algorithms-Erickson.pdf": [
+      "*"
     ]
   }
 }

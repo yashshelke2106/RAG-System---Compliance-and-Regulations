@@ -55,3 +55,12 @@ def test_precision_at_k():
     assert precision_at(ret, GOLD, 1) == 1.0
     assert precision_at(ret, GOLD, 4) == 0.5
     assert precision_at(ret, GOLD, 0) == 0.0
+
+
+def test_page_gold_matching():
+    from eval.metrics import matches, precision_at, recall_at
+    gold = [{"doc": "B.pdf", "pages": [45, 46]}, {"doc": "B.pdf", "pages": [90]}]
+    ret = [("B.pdf", "§3", 44, 45), ("B.pdf", "§3", 47, 48), ("A.pdf", "§1", 45, 45), ("B.pdf", "§7", 90, 90)]
+    assert matches(ret[0], gold[0]) and not matches(ret[1], gold[0]) and not matches(ret[2], gold[0])
+    assert recall_at(ret, gold, 1) == 0.5 and recall_at(ret, gold, 4) == 1.0
+    assert precision_at(ret, gold, 4) == 0.5
