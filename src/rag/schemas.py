@@ -17,14 +17,24 @@ class Chunk:
     # Roles allowed to retrieve this chunk. ("*",) = everyone. Set at ingest from config/acl.json.
     allowed_roles: tuple[str, ...] = ("*",)
     page_end: int = 0    # last page the chunk covers; 0 = same as `page` (old indexes)
+    page_offset: int = 0  # pages before this publication in a merged PDF; page - page_offset is its own page
+    heading: str = ""    # full section path, e.g. "Chapter VI – Customer Due Diligence › §42 Periodic Updation"
 
     def citation(self) -> str:
         """Human-readable source tag, e.g. 'AML Policy §4.2, page 3' or
-        'FFIEC ... Suspicious Activity Reporting — Overview, pages 61–62'."""
+        'FFIEC ... Suspicious Activity Reporting — Overview, pages 61–62'. Pages are the
+        publication's own, also when it was read from a merged PDF."""
         sec = self.section if self.section.startswith("§") or not self.section[:1].isdigit() else f"§{self.section}"
-        end = getattr(self, "page_end", 0) or self.page
-        pages = f"page {self.page}" if end <= self.page else f"pages {self.page}–{end}"
+        first, last = self.page - self.page_offset, (self.page_end or self.page) - self.page_offset
+        pages = f"page {first}" if last <= first else f"pages {first}–{last}"
         return f"{self.doc_title} {sec}, {pages}"
+
+    @property
+    def titled_text(self) -> str:
+        """The passage under the title of its publication and section. Search, the reranker
+        and the model all read this: "The bank shall obtain ..." doesn't say on its own which
+        regulator's rule it is, or what the rule is about."""
+        return f"{self.doc_title} › {self.heading or self.section}\n{self.text}"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -44,8 +54,9 @@ class Citation:
     source: str          # e.g., "AML Policy §4.2, page 3"
     doc_id: str
     section: str
-    page: int
+    page: int            # in the PDF file, like Chunk.page
     snippet: str
+    page_end: int = 0
 
 
 @dataclass

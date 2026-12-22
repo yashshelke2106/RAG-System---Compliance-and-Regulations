@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
 import re
 from pathlib import Path
 
@@ -10,11 +12,31 @@ from .chunking import PageText, chunk_pages
 from .config import settings
 from .schemas import Chunk
 
+log = logging.getLogger(__name__)
 
-def _doc_title(doc_id: str) -> str:
+
+def doc_title(doc_id: str) -> str:
     """Turn 'AML-Policy.pdf' into 'AML Policy'."""
     stem = Path(doc_id).stem
     return stem.replace("-", " ").replace("_", " ").strip()
+
+
+def publications(path: Path) -> list[tuple[str, int]]:
+    """(title, pages) of each publication inside a merged PDF, as recorded in MANIFEST.json
+    by scripts/download_corpus.py; [] for an ordinary PDF. The KYC/AML compendium is three
+    regulations in one file, and an answer has to cite the regulation, not the file."""
+    try:
+        entry = json.loads((path.parent / "MANIFEST.json").read_text(encoding="utf-8")).get(path.name, {})
+        source = entry.get("source")
+        return [(p["part"], int(p["pages"])) for p in source] if isinstance(source, list) else []
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
+def content_hash(path: Path) -> str:
+    """Changes when the PDF does, or when the manifest names its publications differently."""
+    parts = publications(path)
+    return hashlib.sha256(path.read_bytes() + (repr(parts).encode() if parts else b"")).hexdigest()
 
 
 # Control characters some PDFs emit for unmapped glyphs, and lone surrogates. Postgres
@@ -34,9 +56,9 @@ def read_pdf_pages(path: Path, extractor: str | None = None) -> list[PageText]:
     extractor = (extractor or os.environ.get("PDF_EXTRACTOR", "auto")).lower()
     if extractor in ("auto", "pymupdf"):
         try:
-            import fitz  # PyMuPDF
+            import pymupdf
 
-            with fitz.open(str(path)) as doc:
+            with pymupdf.open(str(path)) as doc:
                 return [PageText(page=i, text=clean_text(pg.get_text("text"))) for i, pg in enumerate(doc, start=1)]
         except ImportError:
             if extractor == "pymupdf":
@@ -47,7 +69,7 @@ def read_pdf_pages(path: Path, extractor: str | None = None) -> list[PageText]:
     return [PageText(page=i, text=clean_text(page.extract_text())) for i, page in enumerate(reader.pages, start=1)]
 
 
-CHUNKER_VERSION = 2      # bump when chunking.py or text extraction changes its output
+CHUNKER_VERSION = 3      # bump when chunking.py, headings.py, Chunk.titled_text or text extraction change
 
 
 def extractor_name() -> str:
@@ -57,13 +79,14 @@ def extractor_name() -> str:
 
     name = os.environ.get("PDF_EXTRACTOR", "auto").lower()
     if name == "auto":
-        return "pymupdf" if importlib.util.find_spec("fitz") else "pypdf"
+        return "pymupdf" if importlib.util.find_spec("pymupdf") else "pypdf"
     return name
 
 
 def index_fingerprint(chunk_size: int | None = None, chunk_overlap: int | None = None) -> str:
     """Identifies everything besides the PDF itself that shapes the stored chunks and
-    vectors. If it changes, unchanged PDFs still have to be re-ingested."""
+    vectors, including what is embedded with them (Chunk.titled_text). If it changes,
+    unchanged PDFs still have to be re-ingested."""
     raw = "|".join(map(str, (
         CHUNKER_VERSION, extractor_name(), settings.embedding_model, chunk_size or settings.chunk_size,
         settings.chunk_overlap if chunk_overlap is None else chunk_overlap)))
@@ -79,24 +102,25 @@ def ingest_pdf(path: Path, acl: dict | None = None, chunk_size: int | None = Non
                chunk_overlap: int | None = None) -> list[Chunk]:
     doc_id = path.name
     allowed = roles_for_doc(doc_id, acl if acl is not None else load_acl())
-    title = _doc_title(doc_id)
     pages = read_pdf_pages(path)
-    raw_chunks = chunk_pages(pages, chunk_size or settings.chunk_size,
-                             settings.chunk_overlap if chunk_overlap is None else chunk_overlap)
+    parts = publications(path)
+    if sum(n for _, n in parts) != len(pages):
+        if parts:
+            log.warning("%s: MANIFEST.json lists %d pages but the PDF has %d; citing it as one document",
+                        doc_id, sum(n for _, n in parts), len(pages))
+        parts = [(doc_title(doc_id), len(pages))]
+    size = chunk_size or settings.chunk_size
+    overlap = settings.chunk_overlap if chunk_overlap is None else chunk_overlap
+
     chunks: list[Chunk] = []
-    for idx, rc in enumerate(raw_chunks):
-        chunks.append(
-            Chunk(
-                chunk_id=chunk_id_for(doc_id, rc["page"], rc["section"], idx),
-                text=rc["text"],
-                doc_id=doc_id,
-                doc_title=title,
-                section=rc["section"],
-                page=rc["page"],
-                allowed_roles=allowed,
-                page_end=rc.get("page_end", rc["page"]),
-            )
-        )
+    offset = 0
+    for title, n_pages in parts:
+        for rc in chunk_pages(pages[offset:offset + n_pages], size, overlap):
+            chunks.append(Chunk(
+                chunk_id=chunk_id_for(doc_id, rc["page"], rc["section"], len(chunks)),
+                text=rc["text"], doc_id=doc_id, doc_title=title, section=rc["section"], heading=rc["heading"],
+                page=rc["page"], page_end=rc["page_end"], page_offset=offset, allowed_roles=allowed))
+        offset += n_pages
     return chunks
 
 

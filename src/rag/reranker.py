@@ -32,7 +32,7 @@ class CrossEncoderReranker:
         if not chunks:
             return []
         ce = self._get()
-        pairs = [(query, c.text) for c in chunks]
+        pairs = [(query, c.titled_text) for c in chunks]
         raw_scores = ce.predict(pairs)
         scored = [
             ScoredChunk(chunk=c, score=_sigmoid(float(s)), debug={"raw": float(s)})

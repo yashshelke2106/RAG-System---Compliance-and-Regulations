@@ -42,7 +42,7 @@ def index():
     with psycopg.connect(URL, autocommit=True) as c:
         c.execute("DROP TABLE IF EXISTS audit_log, chunks, documents, schema_migrations CASCADE")
     assert migrate(URL, dim=DIM) == ["001_init.sql", "002_page_end.sql",
-                                       "003_index_fingerprint.sql"]
+                                       "003_index_fingerprint.sql", "004_titles.sql"]
     assert migrate(URL, dim=DIM) == []          # idempotent
     pool = ConnectionPool(URL, configure=lambda c: (register_vector(c), c.commit()), open=True)
     yield PgIndex(pool=pool, embed_texts=fake_embed, embed_query=lambda q: fake_embed([q])[0])
@@ -120,10 +120,45 @@ def test_audit_log_roundtrip(index):
     assert lg.read()[0]["request_id"] == "r1"
 
 
-def test_page_end_roundtrip(index, data_dir):
+def test_chunk_roundtrip(index, data_dir):
+    """What comes back from Postgres cites, embeds and reranks exactly like what went in."""
+    from src.rag.ingest import ingest_pdf
+
     index.sync(data_dir)
-    hits = index.lexical("enhanced due diligence", 5, SYSTEM)
-    assert hits and all(c.page_end >= c.page for c, _ in hits)
+    stored = {c.chunk_id: c for c, _ in index.dense("enhanced due diligence", 500, SYSTEM)}
+    for pdf in data_dir.glob("*.pdf"):
+        for c in ingest_pdf(pdf):
+            back = stored[c.chunk_id]
+            assert (back.citation(), back.titled_text, back.page_end) == (c.citation(), c.titled_text, c.page_end)
+
+
+def test_merged_pdf_is_searchable_by_publication(index, tmp_path):
+    """The compendium is three regulations in one file: "RBI" has to find RBI's rule, and
+    renaming a publication in the manifest has to refresh the index."""
+    import json
+
+    from pypdf import PdfReader, PdfWriter
+
+    d = tmp_path / "merged"
+    d.mkdir()
+    parts = sorted((ROOT / "tests" / "fixtures" / "sample_pdfs").glob("*.pdf"))[:2]
+    writer, names = PdfWriter(), ["RBI Directions", "FATF Recommendations"]
+    pages = [len(PdfReader(p).pages) for p in parts]
+    for p in parts:
+        writer.append(str(p))
+    writer.write(str(d / "Compendium.pdf"))
+
+    def manifest(titles):
+        (d / "MANIFEST.json").write_text(json.dumps({"Compendium.pdf": {"source": [
+            {"part": t, "pages": n} for t, n in zip(titles, pages)]}}))
+    manifest(names)
+    assert index.sync(d).added == ["Compendium.pdf"]
+    hits = [c for c, _ in index.lexical("FATF", 50, SYSTEM)]
+    assert hits and {c.doc_title for c in hits} == {"FATF Recommendations"}
+    assert hits[0].page_offset == pages[0] and "FATF Recommendations" in hits[0].citation()
+    assert index.sync(d).unchanged == ["Compendium.pdf"]
+    manifest([names[0], "FATF Standards"])
+    assert index.sync(d).updated == ["Compendium.pdf"]
 
 
 def test_audit_write_failure(index, monkeypatch):
@@ -141,10 +176,10 @@ def test_audit_write_failure(index, monkeypatch):
 
 def test_pdf_with_control_characters_can_be_ingested(index, data_dir, monkeypatch):
     """Real PDFs contain NUL bytes, which Postgres refuses to store."""
-    import fitz
+    import pymupdf
 
-    real = fitz.Page.get_text
-    monkeypatch.setattr(fitz.Page, "get_text", lambda self, *a, **k: "\x00\x03" + real(self, *a, **k) + "\ud835")
+    real = pymupdf.Page.get_text
+    monkeypatch.setattr(pymupdf.Page, "get_text", lambda self, *a, **k: "\x00\x03" + real(self, *a, **k) + "\ud835")
     monkeypatch.setattr(settings, "chunk_size", 777)       # forces every file to be ingested again
     r = index.sync(data_dir)
     assert sorted(r.added + r.updated) == sorted(p.name for p in data_dir.glob("*.pdf")) and not r.unchanged

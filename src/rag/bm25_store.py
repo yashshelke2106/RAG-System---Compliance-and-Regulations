@@ -28,7 +28,7 @@ class BM25Store:
         from rank_bm25 import BM25Okapi
 
         self.chunks = chunks
-        corpus = [tokenize(c.text) for c in chunks]
+        corpus = [tokenize(c.titled_text) for c in chunks]
         self.bm25 = BM25Okapi(corpus)
 
     def save(self, index_dir: Path | None = None) -> None:

@@ -26,7 +26,7 @@ from .schemas import Chunk
 
 log = logging.getLogger(__name__)
 
-_COLS = "chunk_id, text, doc_id, doc_title, section, page, allowed_roles, page_end"
+_COLS = "chunk_id, text, doc_id, doc_title, section, page, allowed_roles, page_end, page_offset, heading"
 _WORD = re.compile(r"[a-z0-9]+")
 
 
@@ -40,7 +40,7 @@ def _acl_clause(principal: Principal | None) -> tuple[str, list]:
 
 def _row_to_chunk(r) -> Chunk:
     return Chunk(chunk_id=r[0], text=r[1], doc_id=r[2], doc_title=r[3], section=r[4],
-                 page=r[5], allowed_roles=tuple(r[6]), page_end=r[7] or r[5])
+                 page=r[5], allowed_roles=tuple(r[6]), page_end=r[7] or r[5], page_offset=r[8], heading=r[9])
 
 
 def or_tsquery(query: str) -> str:
@@ -84,7 +84,7 @@ class PgIndex:
                f"WHERE {where} ORDER BY embedding <=> %s LIMIT %s")
         with self.pool.connection() as conn:
             rows = conn.execute(sql, [vec, *params, vec, top_k]).fetchall()
-        return [(_row_to_chunk(r), float(r[8])) for r in rows]
+        return [(_row_to_chunk(r), float(r[10])) for r in rows]
 
     def lexical(self, query, top_k, principal):
         tsq = or_tsquery(query)
@@ -96,7 +96,7 @@ class PgIndex:
                f"WHERE tsv @@ q AND {where} ORDER BY score DESC LIMIT %s")
         with self.pool.connection() as conn:
             rows = conn.execute(sql, [tsq, *params, top_k]).fetchall()
-        return [(_row_to_chunk(r), float(r[8])) for r in rows]
+        return [(_row_to_chunk(r), float(r[10])) for r in rows]
 
     def n_chunks(self) -> int:
         with self.pool.connection() as conn:
@@ -139,7 +139,7 @@ class PgIndex:
 
     # ---- ingestion -----------------------------------------------------------
     def sync(self, data_dir: Path | None = None, prune: bool = False) -> SyncReport:
-        from .ingest import index_fingerprint, ingest_pdf
+        from .ingest import content_hash, doc_title, index_fingerprint, ingest_pdf
 
         data_dir = Path(data_dir) if data_dir else settings.data_dir
         acl = load_acl()
@@ -151,7 +151,7 @@ class PgIndex:
                 "SELECT doc_id, sha256, allowed_roles, version, index_fingerprint FROM documents")}
 
         for pdf in pdfs:
-            doc_id, sha = pdf.name, hashlib.sha256(pdf.read_bytes()).hexdigest()
+            doc_id, sha = pdf.name, content_hash(pdf)
             roles = list(roles_for_doc(doc_id, acl))
             old = existing.get(doc_id)
             if old and old[0] == sha and old[3] == fingerprint:
@@ -166,21 +166,22 @@ class PgIndex:
                 continue
 
             chunks = ingest_pdf(pdf, acl)
-            vecs = self._embed_texts([c.text for c in chunks]) if chunks else []
+            vecs = self._embed_texts([c.titled_text for c in chunks]) if chunks else []
             version = (old[2] + 1) if old else 1
             with self.pool.connection() as conn, conn.transaction():
                 conn.execute("DELETE FROM documents WHERE doc_id=%s", (doc_id,))  # cascades to chunks
                 conn.execute(
                     "INSERT INTO documents (doc_id, title, sha256, version, allowed_roles, n_pages, n_chunks, "
                     "index_fingerprint) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
-                    (doc_id, chunks[0].doc_title if chunks else pdf.stem, sha, version, roles,
+                    (doc_id, doc_title(doc_id), sha, version, roles,
                      max((c.page for c in chunks), default=0), len(chunks), fingerprint))
                 with conn.cursor() as cur:
                     cur.executemany(
-                        "INSERT INTO chunks (chunk_id, doc_id, doc_title, section, page, page_end, text, "
-                        "allowed_roles, embedding) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                        [(c.chunk_id, c.doc_id, c.doc_title, c.section, c.page, c.page_end or c.page, c.text,
-                          roles, np.asarray(v, dtype="float32")) for c, v in zip(chunks, vecs)])
+                        "INSERT INTO chunks (chunk_id, doc_id, doc_title, section, heading, page, page_end, "
+                        "page_offset, text, allowed_roles, embedding) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                        [(c.chunk_id, c.doc_id, c.doc_title, c.section, c.heading, c.page, c.page_end or c.page,
+                          c.page_offset, c.text, roles, np.asarray(v, dtype="float32"))
+                         for c, v in zip(chunks, vecs)])
             (report.updated if old else report.added).append(doc_id)
             log.info("ingested %s v%d (%d chunks)", doc_id, version, len(chunks))
 
