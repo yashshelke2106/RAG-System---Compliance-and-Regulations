@@ -735,7 +735,7 @@
     },
     {
       "id": "kyc-11",
-      "question": "How often must KYC be updated for high-risk customers under the RBI Master Direction?",
+      "question": "How often must KYC be updated for high-risk customers under the RBI KYC Directions?",
       "type": "direct",
       "doc": "KYC-AML-Compendium.pdf",
       "anchors": [
@@ -749,13 +749,13 @@
         {
           "doc": "KYC-AML-Compendium.pdf",
           "pages": [
-            615
+            632
           ]
         }
       ],
       "page_range": [
         591,
-        653
+        693
       ]
     },
     {
@@ -771,18 +771,18 @@
         {
           "doc": "KYC-AML-Compendium.pdf",
           "pages": [
-            594
+            597
           ]
         }
       ],
       "page_range": [
         591,
-        653
+        693
       ]
     },
     {
       "id": "kyc-13",
-      "question": "What is an Officially Valid Document under the RBI KYC Direction?",
+      "question": "What is an Officially Valid Document under the RBI KYC Directions?",
       "type": "definition",
       "doc": "KYC-AML-Compendium.pdf",
       "anchors": [
@@ -793,13 +793,13 @@
         {
           "doc": "KYC-AML-Compendium.pdf",
           "pages": [
-            596
+            598
           ]
         }
       ],
       "page_range": [
         591,
-        653
+        693
       ]
     }
   ],

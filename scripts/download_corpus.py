@@ -8,10 +8,16 @@ Documents (all free to download from their official sources; licences below):
   * Algorithms-Erickson.pdf         - Jeff Erickson, Algorithms (CC BY 4.0)
   * KYC-AML-Compendium.pdf          - merged: FFIEC BSA/AML Examination Manual (US
                                       government work, public domain) + FATF Recommendations
-                                      + RBI Master Direction on KYC (whichever parts download)
+                                      + RBI (Commercial Banks - KYC) Directions, 2025, as
+                                      amended up to 27 Nov 2026
 
 Writes data/raw/MANIFEST.json (source URL, sha256, pages) so runs are reproducible.
 Each document lists several URLs; the first that returns a valid PDF wins.
+
+The compendium's parts are pinned to an exact page count, because the eval's gold labels
+are page numbers in the merged file. RBI overwrites its PDF at the same URL whenever it
+amends the Directions, so that part is pinned by sha256 too: a new edition is still
+downloaded, but flagged so the affected gold labels get reviewed.
 """
 from __future__ import annotations
 
@@ -84,23 +90,27 @@ SOURCES: dict[str, dict] = {
         "licence": "CC BY 4.0", "min_pages": 400,
     },
     "KYC-AML-Compendium.pdf": {
+        "revision": 2,      # bump when the sources change, so existing copies are replaced
         "parts": [
-            {"name": "FFIEC BSA/AML Examination Manual", "min_pages": 250, "urls": [
+            {"name": "FFIEC BSA/AML Examination Manual", "pages": 442, "urls": [
                 "https://www.ffiec.gov/bsa_aml_infobase/documents/BSA_AML_Man_2014_v2.pdf",
                 "https://web.archive.org/web/20190213123515id_/https://www.ffiec.gov/bsa_aml_infobase/documents/BSA_AML_Man_2014_v2.pdf",
                 "https://www.flofr.gov/sitePages/documents/69U100/FFIEC%20BSA%20AML%20Manual%20April%202020.pdf",
                 "https://archive.fdic.gov/view/fdic/4074/fdic_4074_DS3.pdf",
                 "https://corpora.tika.apache.org/base/docs/govdocs1/923/923279.pdf",
             ]},
-            {"name": "FATF Recommendations (International Standards on Combating ML/TF)", "min_pages": 100, "urls": [
+            {"name": "FATF Recommendations (International Standards on Combating ML/TF)", "pages": 148, "urls": [
                 "https://www.fatf-gafi.org/content/dam/fatf-gafi/recommendations/FATF%20Recommendations%202012.pdf.coredownload.inline.pdf",
                 "https://www.fatf-gafi.org/content/dam/fatf-gafi/recommendations/FATF%20Recommendations%202012.pdf.coredownload.pdf",
                 "https://web.archive.org/web/2023id_/https://www.fatf-gafi.org/content/dam/fatf-gafi/recommendations/FATF%20Recommendations%202012.pdf.coredownload.inline.pdf",
                 "https://web.archive.org/web/2020id_/https://www.fatf-gafi.org/media/fatf/documents/recommendations/pdfs/FATF%20Recommendations%202012.pdf",
             ]},
-            {"name": "RBI Master Direction - KYC Direction, 2016", "min_pages": 30, "urls": [
-                "https://rbidocs.rbi.org.in/rdocs/notification/PDFs/18MDKYCD8E68EB13629A4A82BE8E06E606C57E57.PDF",
-                "https://web.archive.org/web/2020id_/https://rbidocs.rbi.org.in/rdocs/notification/PDFs/18MDKYCD8E68EB13629A4A82BE8E06E606C57E57.PDF",
+            # Last part on purpose: an amendment that changes its length can't shift the others.
+            {"name": "RBI (Commercial Banks - Know Your Customer) Directions, 2025", "min_pages": 80,
+             "edition": "updated as on 2026-11-27",
+             "sha256": "46497f592533f837676089c4f223cc6d8e803c4fa06bd09b74bd7a41022bcb3b", "urls": [
+                "https://rbidocs.rbi.org.in/rdocs/notification/PDFs/169MD.PDF",
+                "https://web.archive.org/web/2026id_/https://rbidocs.rbi.org.in/rdocs/notification/PDFs/169MD.PDF",
             ]},
         ],
         "licence": "FFIEC: public domain (US government); FATF and RBI: official publications", "min_pages": 300,
@@ -108,24 +118,24 @@ SOURCES: dict[str, dict] = {
 }
 
 
-def _valid_pdf(data: bytes, min_pages: int) -> int:
+def _valid_pdf(data: bytes, min_pages: int, pages: int | None = None) -> int:
     from pypdf import PdfReader
 
     if not data.startswith(b"%PDF"):
         return 0
     n = len(PdfReader(io.BytesIO(data)).pages)
-    return n if n >= min_pages else 0
+    return n if (n == pages if pages else n >= min_pages) else 0
 
 
-def _fetch_first(urls: list[str], min_pages: int) -> tuple[bytes, str, int]:
+def _fetch_first(urls: list[str], min_pages: int, pages: int | None = None) -> tuple[bytes, str, int]:
     for url in urls:
         try:
             print(f"  trying {url}")
             data = _get(url)
-            n = _valid_pdf(data, min_pages)
+            n = _valid_pdf(data, min_pages, pages)
             if n:
                 return data, url, n
-            print(f"    not a valid PDF with >= {min_pages} pages "
+            print(f"    not a valid PDF with {pages or f'>= {min_pages}'} pages "
                   f"(got {len(data)} bytes, starts {data[:60]!r})")
         except Exception as e:  # noqa: BLE001
             print(f"    failed: {e}")
@@ -145,24 +155,34 @@ def main() -> int:
 
     for name, spec in SOURCES.items():
         out = RAW / name
-        if out.exists() and not args.force:
+        current = manifest.get(name, {}).get("revision", 1) == spec.get("revision", 1)
+        if out.exists() and current and not args.force:
             print(f"= {name} already present")
             continue
         print(f"+ {name}")
         if "parts" in spec:
-            writer, sources = PdfWriter(), []
+            writer, sources, missing = PdfWriter(), [], []
             for part in spec["parts"]:
-                data, url, n = _fetch_first(part["urls"], part["min_pages"])
+                data, url, n = _fetch_first(part["urls"], part.get("min_pages", 1), part.get("pages"))
                 if not data:
                     print(f"  ! could not fetch part: {part['name']}")
+                    missing.append(part["name"])
                     continue
                 for p in PdfReader(io.BytesIO(data)).pages:
                     writer.add_page(p)
-                sources.append({"part": part["name"], "url": url, "pages": n})
+                sha = hashlib.sha256(data).hexdigest()
+                entry = {"part": part["name"], "url": url, "pages": n, "sha256": sha}
+                if part.get("sha256") == sha:
+                    entry["edition"] = part["edition"]
+                elif "sha256" in part:
+                    entry["edition"] = "CHANGED since labelling"
+                    print(f"  ! {part['name']} is a different edition from the one the eval was labelled on "
+                          f"({part['edition']}). Review its gold pages in eval/eval_set.json.")
+                sources.append(entry)
             buf = io.BytesIO()
             writer.write(buf)
             data, n = buf.getvalue(), len(writer.pages)
-            if n < spec["min_pages"]:
+            if missing or n < spec["min_pages"]:      # a missing part would shift the gold pages
                 failed.append(name)
                 continue
             src: object = sources
@@ -174,7 +194,8 @@ def main() -> int:
             src = url
         out.write_bytes(data)
         manifest[name] = {"source": src, "pages": n, "bytes": len(data),
-                          "sha256": hashlib.sha256(data).hexdigest(), "licence": spec["licence"]}
+                          "sha256": hashlib.sha256(data).hexdigest(), "licence": spec["licence"],
+                          "revision": spec.get("revision", 1)}
         print(f"  saved {name}: {n} pages, {len(data) / 1e6:.1f} MB")
 
     manifest_path.write_text(json.dumps(manifest, indent=2))

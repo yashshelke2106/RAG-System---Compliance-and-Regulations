@@ -22,8 +22,8 @@ jobs:
           path: |
             /home/runner/.cache/huggingface
             data/raw
-          key: corpus-v1-${{ hashFiles('requirements.txt') }}
-          restore-keys: corpus-v1-
+          key: corpus-v2-${{ hashFiles('requirements.txt', 'scripts/download_corpus.py') }}
+          restore-keys: corpus-v2-
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -r requirements-dev.txt
       - run: python -m scripts.download_corpus
       - run: cat data/raw/MANIFEST.json
