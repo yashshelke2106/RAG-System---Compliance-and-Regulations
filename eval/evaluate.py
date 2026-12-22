@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from eval.metrics import (  # noqa: E402
+    bootstrap_ci,
     describe,
     gold_ranks,
     hit_at,
@@ -97,6 +98,7 @@ def retrieval_eval(retriever: HybridRetriever, modes=MODES) -> dict:
             **{m: round(sum(r[m] for r in rows) / n, 3) for m in ("hit@1", "hit@3", "hit@5", "ndcg@5", *pr_keys)},
             "mrr": round(sum(r["rr"] for r in rows) / n, 3),
             "hit@5_by_type": {t: round(sum(v) / len(v), 3) for t, v in by_type.items()},
+            "ci95": {m: bootstrap_ci([r[m] for r in rows]) for m in ("hit@1", "recall@5")},
             "latency_ms_p50": percentile(lat, 50),
             "misses": [r["id"] for r in rows if not r["hit@5"]],
         }
@@ -250,12 +252,13 @@ def latency_cost(logger: QueryLogger) -> dict:
 
 def to_markdown(res: dict) -> str:
     L = [f"# Eval results — {res['meta']['timestamp']}", "",
-         f"Corpus chunks: {res['meta']['n_chunks']} | in-corpus Qs: {len(labelled(EVAL['in_corpus']))} | "
+         f"Store: {res['meta']['store']} | corpus chunks: {res['meta']['n_chunks']} | in-corpus Qs: {len(labelled(EVAL['in_corpus']))} | "
          f"out-of-corpus Qs: {len(EVAL['out_of_corpus'])} | generator: {res['meta']['llm']}", "",
          "## Retrieval ablation", "",
-         "| mode | Hit@1 | Hit@5 | MRR | nDCG@5 | p50 ms |", "|---|---|---|---|---|---|"]
+         "| mode | Hit@1 (95% CI) | Recall@5 (95% CI) | MRR | nDCG@5 | p50 ms |", "|---|---|---|---|---|---|"]
     for m, r in res["retrieval"].items():
-        L.append(f"| {m} | {r['hit@1']} | {r['hit@5']} | {r['mrr']} | {r['ndcg@5']} | {r['latency_ms_p50']} |")
+        h, k = r["ci95"]["hit@1"], r["ci95"]["recall@5"]
+        L.append(f"| {m} | {r['hit@1']} ({h[0]}–{h[1]}) | {r['recall@5']} ({k[0]}–{k[1]}) | {r['mrr']} | {r['ndcg@5']} | {r['latency_ms_p50']} |")
     L += ["", "## Precision@k / Recall@k", "",
           "| mode | " + " | ".join(f"P@{k} | R@{k}" for k in KS) + " |",
           "|---|" + "---|---|" * len(KS)]

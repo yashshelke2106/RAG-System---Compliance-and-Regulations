@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import random
 
 Retrieved = tuple  # (doc, section, page, page_end)
 
@@ -99,6 +100,16 @@ def precision_at(retrieved: list, gold: list[dict], k: int) -> float:
     if k <= 0:
         return 0.0
     return sum(_hits(retrieved[:k], gold)) / k
+
+
+def bootstrap_ci(values: list[float], n_boot: int = 2000, seed: int = 0) -> list[float]:
+    """95% interval for the mean, resampling questions. With a few dozen questions this
+    is wide, which is the point: it shows which differences between modes are noise."""
+    if not values:
+        return [0.0, 0.0]
+    rng = random.Random(seed)
+    means = sorted(sum(rng.choices(values, k=len(values))) / len(values) for _ in range(n_boot))
+    return [round(means[int(0.025 * n_boot)], 3), round(means[int(0.975 * n_boot) - 1], 3)]
 
 
 def describe(values: list[float]) -> dict:
