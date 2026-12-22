@@ -2175,7 +2175,7 @@
     }
   ],
   "judge_calibration": {
-    "_comment": "Answers graded by hand (against the question's facts). The LLM judge must agree with these before its scores are trusted. Kept separate from the questions' real answers.",
+    "_comment": "Answers graded in advance against the question's facts. The LLM judge must agree with these before its scores are trusted. Kept separate from the questions' real answers.",
     "cases": [
       {
         "id": "kyc-14",

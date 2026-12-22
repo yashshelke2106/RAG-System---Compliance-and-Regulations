@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-168%20passing-2ecc9b)
+![Tests](https://img.shields.io/badge/tests-176%20passing-2ecc9b)
 
 ---
 
@@ -58,11 +58,29 @@
 | *Understanding Deep Learning*, S. Prince (MIT Press) | AI | 541 | CC BY-NC-ND 4.0 |
 | *Algorithms*, J. Erickson | DSA | 472 | CC BY 4.0 |
 
-**Questions:** 68 with hand-reviewed gold pages (44 KYC/AML, 24 on the books), 16 the corpus can't answer (near-miss, unrelated, adversarial), 5 access-control cases, and **41 held-out questions** written from randomly sampled pages before any tuning.
+**Questions:** 68 with gold pages checked against the source text (44 KYC/AML, 24 on the books), 16 the corpus can't answer (near-miss, unrelated, adversarial), 5 access-control cases, and **41 held-out questions** (36 answerable, 5 not) written from randomly sampled pages before any tuning.
+
+### Are the answers right?
+
+Full run of v0.5 with `gpt-6-luna` answering and `gpt-5.4` grading each answer against required facts. The judge agreed with 15 of 16 answers graded in advance.
+
+| KYC/AML questions | **Held-out** | Tuning set | Tuning set, v0.4 |
+|---|---|---|---|
+| Correct / partial / wrong / refused | **31 / 1 / 1 / 3** of 36 | 38 / 1 / 2 / 3 of 44 | 33 / 4 / 2 / 5 of 44 |
+| Accuracy, counting a refusal as a miss (95% CI) | **0.861** (0.75–0.97) | 0.864 (0.75–0.96) | 0.750 (0.61–0.86) |
+| Accuracy when it answers | 0.939 | 0.927 | 0.846 |
+| Faithfulness to the passages | 0.975 | 0.988 | 0.979 |
+| Unanswerable questions refused | 5 / 5 | 16 / 16 | 16 / 16 |
+
+A question takes 2.6 s (median, laptop CPU) and costs $0.0002.
+
+**When search finds all the evidence, the model gets the answer right: 67 of 67. When it doesn't: 4 of 13.** Every wrong, partial or missing answer comes from a search miss, except two correct answers that a faulty check withheld (fixed in v0.5.1).
+
+**The wrong answers are few but sound confident.** Asked whether an Indian bank should continue due diligence that would alert the customer, the system says yes, citing FATF. RBI's paragraph 19 says the opposite: stop, and file a suspicious transaction report. Search ranked that paragraph 42nd, because the question says "alert" and the rule says "tip-off".
 
 ### Does search find the answer?
 
-**Complete evidence** is the share of questions for which *every* phrase the answer depends on is in the passages the model reads. In the v0.4 run it predicted the outcome: with complete evidence the model got 32 of 33 questions right (one of them withheld by a faulty check), without it 2 of 11. So search was the bottleneck, and v0.5 works on search. v0.4 gave the model 5 passages, v0.5 gives it 8.
+**Complete evidence** is the share of questions for which *every* phrase the answer depends on is in the passages the model reads. In the v0.4 run, too, it decided the outcome (32 of 33 right with it, 2 of 11 without), so v0.5 works on search. v0.4 gave the model 5 passages, v0.5 gives it 8.
 
 | | Questions | v0.4 | v0.5 |
 |---|---|---|---|
@@ -89,7 +107,7 @@ What made the difference, on the tuning set:
 | Hybrid (RRF) | **0.662** | 0.892 | 0.412 | **0.773** | 0.790 | 0.773 |
 | Hybrid + rerank (default) | 0.632 | **0.966** | **0.459** | 0.764 | **0.811** | **0.864** |
 
-Reranking is what fills the passages with the right evidence, at 0.4–0.8 s per query on a CPU.
+Reranking is what fills the passages with the right evidence, at about 1 s per query on a laptop CPU.
 
 The Postgres store, which Docker Compose runs, gained as well. In CI (49 questions, without the RBI part) Recall@5 went from 0.939 to 0.980, and on FAISS + BM25 from 0.918 to 0.980.
 
@@ -104,46 +122,33 @@ The Postgres store, which Docker Compose runs, gained as well. In CI (49 questio
 
 </details>
 
-### Are the answers right?
-
-Measured on **v0.4** with `gpt-6-luna` answering and `gpt-5.4` grading; the judge agreed with 15 of 16 hand-graded answers. *v0.5 hasn't been graded with a model yet.*
-
-| 44 KYC/AML questions | |
-|---|---|
-| Correct / partial / wrong / refused | 33 / 4 / 2 / 5 |
-| Accuracy (a refusal counts as a miss) | 0.750 (95% CI 0.614–0.864) |
-| Accuracy when it answers | 0.846 |
-| Faithfulness to the passages | 0.979 |
-| Refused all 16 questions the corpus can't answer | 16 / 16 |
-| Median latency / cost per question | 1.7 s / $0.0001 |
-
-That run also found faults in the checks themselves, fixed in v0.5:
-- Models write `... five years. [1]`, with the marker after the full stop. The citation, figure and duty checks took such a sentence for an uncited one, so most answers were never fully checked. Replaying the same 103 answers, 92 now verify instead of 18.
-- Three answers were withheld by mistake, because of a footnote number stuck to a figure (`$500,000.12`) and formulas. None are now.
-- Both wrong answers only described what the passages *didn't* say. Such answers are now refused.
-
 ### Safety
 
 | Check | Result |
 |---|---|
 | Access-control leakage (restricted document retrieved or cited) | 0 / 5 |
-| Wrong figure put into a real answer is caught | 53 / 53 |
-| **Reversed duty (`must` ↔ `must not`) in a real answer is caught** | **37 / 69** |
-| Real answers these two checks block by mistake | 0 / 103 |
+| Altered amount, percentage or deadline in a real answer is caught | 172 / 172 |
+| **Reversed duty (`must` ↔ `must not`) in a real answer is caught** | **172 / 257** |
+| Correct answers withheld by these two checks | 3 / 176 in the v0.5 run; 0 / 279 replayed after the fix |
 | Prompt-injection blocking, tuned set | 10 / 10 |
 | Prompt-injection blocking, **held-out set** | **1 / 10** |
 | Legitimate questions wrongly blocked | 0 / 91 |
 | PII redaction (Aadhaar, PAN, card, phone, email, IFSC, account no.) | 6 / 6 cases |
 
+Both full runs found faults in the checks, not only in the answers:
+- **v0.4:** models write `... five years. [1]`, with the marker after the full stop. The checks took such a sentence for an uncited one, so most answers were never fully checked. A footnote number stuck to a figure (`$500,000.12`) and formulas counted as wrong figures.
+- **v0.5:** the duty check withheld three correct answers. It missed "**No** bank, and no director, officer or agent of a bank ... **may** notify", read "situations in which verification cannot be completed" as a prohibition, and compared a sentence that states several duties with a single rule. After the fix, a fresh test on 40 randomly drawn rules gave 0 false alarms on faithful paraphrases and caught 34 of 37 reversed ones.
+
 ### Limits of these numbers
 
-- **Small, author-written question sets.** On the held-out set one question is 2.8 points and the gain is five questions fixed, one broken. Questions written while reading the source also tend to be easier than real users' questions.
-- **The duty-reversal check misses almost half of real answers.** It is rule-based: on the RBI's own wording it catches 205 of 226 reversed rules, but models paraphrase. Treat it as a safety net, not a guarantee.
-- **Conditions aren't checked.** If the source gives 30 days in one case and 60 in another, an answer that swaps them passes.
-- **One held-out answer in five still can't be complete,** because search misses part of the evidence. A stronger embedding model is the next thing to try.
+- **Small question sets, drafted with an AI assistant** from the source text, as were the reference answers and the 16 graded in advance. No compliance expert has reviewed them. With 36 held-out questions, one question is 2.8 points.
+- **Search misses part of the evidence for 7 of the 36 held-out questions.** The embedding and reranking models are small and don't connect everyday words with legal ones. Rewriting the question in regulatory terms, or a stronger embedding model, is the next thing to try.
+- **The duty-reversal check misses a third of the reversals.** It is rule-based and models paraphrase. Treat it as a safety net, not a guarantee.
+- **Conditions aren't checked.** If the source gives 30 days in one case and 60 in another, an answer that swaps them passes. Paragraph numbers mentioned in the text of an answer aren't checked either, only its `[n]` citations.
+- **`REFUSAL_THRESHOLD` stays at 0.15** although the sweep suggests 0.65. On the tuning set 0.65 costs nothing; on the held-out questions it would refuse three correct answers.
 - **The FFIEC manual is the 2014 edition**, so US answers may be out of date.
 - **CI scores a partial corpus.** RBI's site doesn't serve its PDF to GitHub's servers, so CI skips the questions that need it and says how many. The numbers above come from full local runs on the FAISS + BM25 store.
-- **Latency** was measured on one laptop and one cloud CPU: no GPU, no load test.
+- **Latency** was measured on one laptop: no GPU, no load test.
 
 ---
 
@@ -228,7 +233,7 @@ python -m eval.evaluate --held-out                                # + the held-o
 - **Guardrails:** attack block rate on the tuned set *and* on a held-out set never used for tuning, false-positive rate on all legitimate questions, PII redaction recall, numeric-grounding accuracy
 - **Refusal:** threshold sweep for gate 1; end-to-end refusal P/R/F1 including near-miss and prompt-injection questions
 - **Citations:** precision against gold pages, and the status mix
-- **Answer quality** (`eval/judge.py`): 44 KYC/AML questions have required facts and a reference answer written from the source text, including conditional rules (30 vs 60 days), prohibitions and cross-document comparisons. An LLM judge (`JUDGE_MODEL`, a stronger model than the generator) marks each fact as stated, missing or contradicted, and code turns that into correct / partial / wrong. Also reported: faithfulness to the retrieved passages, and correct answers wrongly withheld by the output checks. The judge must first agree with 16 hand-graded answers; below 90% its scores are flagged as not trusted. Every answer is saved to `eval/results/answers.jsonl` for review.
+- **Answer quality** (`eval/judge.py`): 44 KYC/AML questions have required facts and a reference answer written from the source text, including conditional rules (30 vs 60 days), prohibitions and cross-document comparisons. An LLM judge (`JUDGE_MODEL`, a stronger model than the generator) marks each fact as stated, missing or contradicted, and code turns that into correct / partial / wrong. Also reported: faithfulness to the retrieved passages, and correct answers wrongly withheld by the output checks. The judge must first agree with 16 answers graded in advance; below 90% its scores are flagged as not trusted. Every answer is saved to `eval/results/answers.jsonl` for review.
 - **Access control:** leakage rate. CI fails on anything above 0.
 - **Latency and cost** over the run
 
@@ -239,7 +244,7 @@ Results from the latest run are in [Results](#results). `scripts/label_gold.py` 
 ## Tests
 
 ```bash
-pytest -q                                                    # 158 unit tests, no models, no services
+pytest -q                                                    # 166 unit tests, no models, no services
 TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 10 Postgres + pgvector tests
 ```
 
@@ -311,7 +316,7 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
 ├── eval/                      # eval_set.json, metrics.py, evaluate.py, judge.py, gate.py, thresholds.json
 ├── web/index.html             # dashboard
-└── tests/                     # 158 unit + 10 Postgres integration tests; fixtures/sample_pdfs
+└── tests/                     # 166 unit + 10 Postgres integration tests; fixtures/sample_pdfs
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.

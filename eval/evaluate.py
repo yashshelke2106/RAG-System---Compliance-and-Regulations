@@ -248,7 +248,7 @@ def answers_markdown(a: dict, title: str = "## Answer quality") -> list[str]:
     c, v = a["calibration"], a["verdicts"]
     lines = ["", title, ""]
     if c:
-        lines += [f"Judge `{a['judge']}` agreed with {round(c['agreement'] * c['n'])}/{c['n']} hand-graded answers"
+        lines += [f"Judge `{a['judge']}` agreed with {round(c['agreement'] * c['n'])}/{c['n']} answers graded in advance"
                   + ("." if c["trusted"] else ". **Below 90%: do not trust the scores below.**"), ""]
     lines += ["| n | correct | partial | wrong | refused | unscored |", "|---|---|---|---|---|---|",
              f"| {a['n']} | {v['correct']} | {v['partial']} | {v['wrong']} | {v['refused']} | {v['unscored']} |", "",

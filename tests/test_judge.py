@@ -96,4 +96,4 @@ def test_held_out_answers_are_graded_and_reported_apart(logger, monkeypatch, tmp
     assert (r["n"], r["complete_evidence"], h["answers"]["accuracy"]) == (1, 1.0, 1.0)
     assert h["end_to_end"]["citation_precision"] == 1.0 and (tmp_path / "held.jsonl").exists()
     md = "\n".join(ev.held_out_markdown(h))
-    assert "Answer quality on held-out questions" in md and "hand-graded" not in md
+    assert "Answer quality on held-out questions" in md and "graded in advance" not in md
