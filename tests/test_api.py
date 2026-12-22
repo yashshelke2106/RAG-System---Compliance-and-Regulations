@@ -93,3 +93,37 @@ def test_validation_and_health(client):
     assert client.post("/v1/query", json={"question": "x" * 2000},
                        headers={"X-API-Key": "demo-aml-key"}).status_code == 422
     assert client.get("/health").json()["status"] == "ok"
+
+
+def test_client_cannot_choose_the_audit_id(client, logger):
+    h = {"X-API-Key": "demo-aml-key", "X-Request-ID": "same-id"}
+    ids = {_q(client, h).json()["request_id"] for _ in range(2)}
+    recs = logger.read()
+    assert len(ids) == 2 and "same-id" not in ids
+    assert {r["request_id"] for r in recs} == ids and {r["client_request_id"] for r in recs} == {"same-id"}
+
+
+def test_unauditable_answer_is_not_released(client, monkeypatch):
+    from src.rag.observability import AuditError
+
+    class Down:
+        def log(self, record):
+            raise AuditError("db down")
+    api.app.dependency_overrides[api.get_pipeline] = lambda: RAGPipeline(FakeRetriever(chunks=(AML,)), Down())
+    r = _q(client, {"X-API-Key": "demo-aml-key"})
+    assert r.status_code == 503 and "Answer text" not in r.text
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_models_load_at_startup_not_on_the_first_question(logger, monkeypatch, fails):
+    calls = []
+
+    class Retriever(FakeRetriever):
+        def warm_up(self):
+            calls.append(1)
+            if fails:
+                raise OSError("model download failed")
+    monkeypatch.setitem(api._state, "pipeline", RAGPipeline(Retriever(), logger))
+    monkeypatch.setattr(api, "get_generator", lambda: calls.append(2))
+    with TestClient(api.app) as c:              # runs the start-up code
+        assert calls == ([1] if fails else [1, 2]) and c.get("/health").status_code == 200

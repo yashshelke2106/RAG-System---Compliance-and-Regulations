@@ -7,6 +7,7 @@ anchor frequency; the top candidates are printed with a snippet for human review
 
     python -m scripts.label_gold            # print candidates
     python -m scripts.label_gold --write    # also fill empty `gold` with the top pages
+    python -m scripts.label_gold --check    # is every evidence phrase still on its gold pages?
 """
 from __future__ import annotations
 
@@ -18,14 +19,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from eval.metrics import squash  # noqa: E402
 from src.rag.chunking import clean_text  # noqa: E402
 from src.rag.ingest import read_pdf_pages  # noqa: E402
 
 EVAL = ROOT / "eval" / "eval_set.json"
-
-
-def squash(s: str) -> str:
-    return re.sub(r"\s+", "", s.lower().replace("‐", "-").replace("–", "-"))
 
 
 def snippet(text: str, anchor: str, width: int = 220) -> str:
@@ -37,12 +35,32 @@ def snippet(text: str, anchor: str, width: int = 220) -> str:
     return text[a:a + width].replace("\n", " ")
 
 
+def check(data: dict, raw: Path) -> list[str]:
+    """Evidence phrases that aren't on their question's gold pages. The labels are page
+    numbers, so a document that gains one page in a new edition breaks all that follow."""
+    text: dict[str, list[str]] = {}
+    problems = []
+    for item in data["in_corpus"] + data["held_out"]["in_corpus"]:
+        for doc in {g["doc"] for g in item["gold"]} - set(text):
+            text[doc] = [squash(clean_text(p.text)) for p in read_pdf_pages(raw / doc)]
+        if any(min(g["pages"], default=0) > len(text[g["doc"]]) for g in item["gold"]):
+            continue                 # the corpus was built without this part; the eval skips the question too
+        found = "\n".join(text[g["doc"]][p - 1] for g in item["gold"] for p in g["pages"] if p <= len(text[g["doc"]]))
+        problems += [f"{item['id']}: {e!r}" for e in item.get("evidence", []) if squash(e) not in found]
+    return problems
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--check", action="store_true")
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--top", type=int, default=4)
     args = ap.parse_args()
     data = json.loads(EVAL.read_text(encoding="utf-8"))
+    if args.check:
+        problems = check(data, ROOT / "data" / "raw")
+        print("\n".join(["Evidence not on its gold pages:", *problems]) if problems else "Labels match the corpus.")
+        sys.exit(1 if problems else 0)
     cache: dict[str, list] = {}
     for item in data["in_corpus"]:
         if not item.get("anchors"):

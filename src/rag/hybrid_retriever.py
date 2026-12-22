@@ -50,6 +50,12 @@ class HybridRetriever:
         self.index = index or get_index()
         self.reranker = reranker or CrossEncoderReranker()
 
+    def warm_up(self) -> None:
+        """Load both models now. They load on first use otherwise, and the first person to
+        ask something waits for it (37 s on a laptop)."""
+        found = self.index.dense("customer due diligence", 1, SYSTEM)
+        self.reranker.rerank("customer due diligence", [c for c, _ in found], top_k=1)
+
     def retrieve(
         self,
         query: str,

@@ -1,6 +1,8 @@
 """Answer cache and per-user rate limiter, backed by Redis with in-process fallbacks.
 
-Cache key = sha256(normalised question | sorted roles | index version | model | top_k).
+Cache key = sha256(normalised question | sorted roles | index version | model |
+top_k | answer config). The answer config covers the prompt, thresholds and guardrail
+settings, so tightening a check never serves answers approved under the old one.
 Roles are part of the key, so an answer built from documents one role can see is
 never served to another role. The index version changes whenever a document's
 content or ACL changes, which invalidates stale answers without a flush.
@@ -39,8 +41,9 @@ def normalise(question: str) -> str:
     return re.sub(r"\s+", " ", question.strip().lower()).rstrip("?.! ")
 
 
-def cache_key(question: str, roles, index_version: str, model: str, top_k: int | None) -> str:
-    raw = json.dumps([normalise(question), sorted(roles), index_version, model, top_k])
+def cache_key(question: str, roles, index_version: str, model: str, top_k: int | None,
+              config: str = "") -> str:
+    raw = json.dumps([normalise(question), sorted(roles), index_version, model, top_k, config])
     return "crag:ans:" + hashlib.sha256(raw.encode()).hexdigest()
 
 

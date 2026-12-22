@@ -1,12 +1,11 @@
 # Compliance & Regulatory Q&A Assistant
 
-> A grounded, **citation-first** RAG service for regulated domains. It answers questions over compliance/regulatory PDFs with **verified citations** (*"per §4.2, page 2"*), **refuses** when the answer isn't in the corpus, and enforces **role-based document access inside the database query**. It ships with Postgres + pgvector, a Redis cache and rate limiter, JWT/API-key auth, Prometheus metrics, an audit trail, Docker Compose, and CI that blocks merges on eval regressions.
+> A grounded, **citation-first** RAG service for regulated domains. It answers questions over compliance/regulatory PDFs with **verified citations** (*"RBI KYC Directions, 2025 §42, page 43"*), **refuses** when the answer isn't in the corpus, and enforces **role-based document access inside the database query**. It ships with Postgres + pgvector, a Redis cache and rate limiter, JWT/API-key auth, Prometheus metrics, an audit trail, Docker Compose, and CI that blocks merges on eval regressions.
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-78%20passing-2ecc9b)
-![Recall@5](https://img.shields.io/badge/recall%405-0.973-4f7cff)
+![Tests](https://img.shields.io/badge/tests-180%20passing-2ecc9b)
 
 ---
 
@@ -22,7 +21,7 @@
                          │    ▼ RRF fusion ─► cross-encoder rerank                       │
                          │    ▼ gate 1: score < threshold ──► refuse (no LLM call)       │
                          │  generator: Claude | OpenAI | local Flan-T5 (timeout+retry)   │
-                         │    ▼ gate 2: INSUFFICIENT_CONTEXT ──► refuse                  │
+                         │    ▼ gate 2: no answer in the passages ──► refuse             │
                          │  citation verification ── gate 3 (strict mode) ──► refuse    │
                          │    ▼                                                          │
                          │  answer + verified [n] citations                              │
@@ -34,98 +33,122 @@
 
 | Concern | Implementation |
 |---|---|
-| Chunking | PyMuPDF extraction; font-glyph cleanup; repeated header/footer removal; numbered and manual-style heading detection; section-bounded chunks (900 chars, 150 overlap) that record their page range |
-| Retrieval | dense (pgvector HNSW, cosine) + lexical (Postgres full-text, OR-query) → Reciprocal Rank Fusion → cross-encoder rerank |
+| Chunking | PyMuPDF extraction; font-glyph cleanup; running headers, contents and index pages removed; section labels the way each regulator cites its own rules (FFIEC topics, FATF Recommendations and Interpretive Notes, RBI paragraphs); section-bounded chunks (900 chars, 150 overlap) that keep the publication's own page numbers, also when it was read from a merged PDF |
+| Retrieval | dense (pgvector HNSW, cosine) + lexical (Postgres full-text, OR-query) → Reciprocal Rank Fusion → cross-encoder rerank. All of them read each passage together with its regulation and section title |
 | Access control | JWT `roles` claim or hashed API key → roles; `chunks.allowed_roles && $roles` inside both searches; denied users get the same refusal as an out-of-corpus question |
-| Guardrails | input: prompt-injection block, PII (Aadhaar, PAN, card w/ Luhn, phone, email, IFSC, account no.) redacted before retrieval, LLM, cache and logs; output: every figure must appear in the cited passages, prompt-leak block, PII redaction |
-| Grounding | 3 refusal gates; per-sentence citation check (invalid / uncited / unsupported); passages marked as untrusted in the prompt |
+| Guardrails | input: prompt-injection block, PII (Aadhaar, PAN, card w/ Luhn, phone, email, IFSC, account no.) redacted before retrieval, LLM, cache and logs; output: every figure must appear in the cited passages **in the same unit** (`$10,000` ≠ `$10,000,000`, 5 years ≠ 5 months, lakh/crore and number words understood), reversed duties blocked (`must` vs `must not`), prompt-leak block, PII redaction |
+| Grounding | 3 refusal gates; per-sentence citation check (invalid / uncited / unsupported / contradicted); passages marked as untrusted in the prompt |
 | Generation | `LLM_BACKEND=auto`: Claude if `ANTHROPIC_API_KEY` is set, else OpenAI (default `gpt-5.4-mini`), else local Flan-T5. The OpenAI adapter handles reasoning models (`max_completion_tokens`, `reasoning_effort`, unsupported-param retry, empty-output recovery); timeout plus exponential-backoff retries on 429/5xx; 503 on failure (no silent downgrade) |
-| Caching | Redis, keyed by question + **roles** + **index version** + model; ingesting a new doc version or changing an ACL invalidates the cache automatically |
+| Caching | Redis, keyed by question + **roles** + **index version** + model + **answer config** (prompt, thresholds, guardrail settings); ingesting a new doc version or changing an ACL invalidates the cache automatically |
 | Rate limiting | per user per minute in Redis, `429` + `Retry-After`; fails open if Redis is down (configurable) |
-| Ingestion | SHA-256 per PDF: unchanged → skip, changed → replace in one transaction (version + 1), ACL-only change → roles update, `--prune` removes deleted docs |
-| Observability | JSON logs with request ID, `X-Request-ID` header, Prometheus histograms/counters (stage latency, tokens, cost, cache, refusals, citation status), `audit_log` table, `/admin/stats` p50/p95 |
+| Ingestion | SHA-256 per PDF plus a fingerprint of the chunking and embedding settings: both unchanged → skip, changed → replace in one transaction (version + 1), ACL-only change → roles update, `--prune` removes deleted docs |
+| Observability | JSON logs with a server-generated request ID (a caller's `X-Request-ID` is kept separately for correlation), Prometheus histograms/counters (stage latency, tokens, cost, cache, refusals, citation status), `audit_log` table with the answer, cited snippets, guardrails fired and app/index/prompt versions (fails closed in prod), `/admin/stats` p50/p95 |
 | Operations | `/health` (liveness), `/ready` (config, DB, index, Redis, generator), `APP_ENV=prod` fails fast on missing secrets and rejects demo keys |
-| Quality gate | CI runs lint, unit tests, Postgres integration tests, a Docker build, and a model-backed eval that fails the build on regression or any ACL leak |
+| Quality gate | CI runs lint, unit tests, Postgres integration tests, a Docker build, and a model-backed eval on both stores that fails the build on regression or any ACL leak |
 
 ---
 
 ## Results
 
-Measured in CI on the merged code with the real embedding and reranker models, on CPU. **Retrieval only: no LLM is involved in these numbers.**
-
-```bash
-python -m scripts.download_corpus && python -m src.rag.cli build
-python -m eval.evaluate --retrieval-only --chunk-sweep      # writes eval/results/latest.md
-```
-
-**Corpus:** 3 PDFs, 1,666 pages, 5,940 chunks. Downloaded from their official sources by `scripts/download_corpus.py`, not committed.
+**Corpus:** 3 PDFs, 1,710 pages, 5,514 passages. Downloaded from their official sources by `scripts/download_corpus.py`, not committed.
 
 | Document | Domain | Pages | Licence |
 |---|---|---|---|
+| KYC/AML compendium: FFIEC BSA/AML Examination Manual (2014) + FATF Recommendations (October 2025) + RBI *Commercial Banks – Know Your Customer Directions, 2025* (updated 27 November 2026) | KYC/AML | 697 (442 + 152 + 103) | FFIEC: US government, public domain; FATF and RBI: official publications |
 | *Understanding Deep Learning*, S. Prince (MIT Press) | AI | 541 | CC BY-NC-ND 4.0 |
 | *Algorithms*, J. Erickson | DSA | 472 | CC BY 4.0 |
-| KYC/AML compendium: FFIEC BSA/AML Examination Manual (2014) + FATF Recommendations + RBI KYC Master Direction (2018) | KYC/AML | 653 (442 + 148 + 63) | FFIEC: US government, public domain; FATF and RBI: official publications |
 
-**Eval set:** 37 questions (12 AI, 12 DSA, 13 KYC/AML) with hand-reviewed gold pages, 10 out-of-corpus questions (near-miss, unrelated, adversarial), and 5 access-control cases.
+**Questions:** 68 with gold pages checked against the source text (44 KYC/AML, 24 on the books), 16 the corpus can't answer (near-miss, unrelated, adversarial), 5 access-control cases, and **41 held-out questions** (36 answerable, 5 not) written from randomly sampled pages before any tuning.
 
-### Retrieval
+### Are the answers right?
 
-| Mode | Hit@1 | Recall@5 | Precision@5 | MRR | nDCG@5 | Median latency |
+Full run of v0.5 with `gpt-6-luna` answering and `gpt-5.4` grading each answer against required facts. The judge agreed with 15 of 16 answers graded in advance.
+
+| KYC/AML questions | **Held-out** | Tuning set | Tuning set, v0.4 |
+|---|---|---|---|
+| Correct / partial / wrong / refused | **31 / 1 / 1 / 3** of 36 | 38 / 1 / 2 / 3 of 44 | 33 / 4 / 2 / 5 of 44 |
+| Accuracy, counting a refusal as a miss (95% CI) | **0.861** (0.75–0.97) | 0.864 (0.75–0.96) | 0.750 (0.61–0.86) |
+| Accuracy when it answers | 0.939 | 0.927 | 0.846 |
+| Faithfulness to the passages | 0.975 | 0.988 | 0.979 |
+| Unanswerable questions refused | 5 / 5 | 16 / 16 | 16 / 16 |
+
+A question takes 2.6 s (median, laptop CPU) and costs $0.0002.
+
+**When search finds all the evidence, the model gets the answer right: 67 of 67. When it doesn't: 4 of 13.** Every wrong, partial or missing answer comes from a search miss, except two correct answers that a faulty check withheld (fixed in v0.5.1).
+
+**The wrong answers are few but sound confident.** Asked whether an Indian bank should continue due diligence that would alert the customer, the system says yes, citing FATF. RBI's paragraph 19 says the opposite: stop, and file a suspicious transaction report. Search ranked that paragraph 42nd, because the question says "alert" and the rule says "tip-off".
+
+### Does search find the answer?
+
+**Complete evidence** is the share of questions for which *every* phrase the answer depends on is in the passages the model reads. In the v0.4 run, too, it decided the outcome (32 of 33 right with it, 2 of 11 without), so v0.5 works on search. v0.4 gave the model 5 passages, v0.5 gives it 8.
+
+| | Questions | v0.4 | v0.5 |
+|---|---|---|---|
+| **Held-out: complete evidence** | 36 | 0.694 (25) | **0.806 (29)** |
+| Held-out: Recall@5 / Hit@1 / MRR | 36 | 0.833 / 0.583 / 0.671 | 0.833 / 0.639 / 0.714 |
+| Tuning set: complete evidence | 44 | 0.750 (33) | **0.864 (38)** |
+| Tuning set: Recall@5 / Hit@1 / MRR | 68 | 0.919 / 0.618 / 0.755 | 0.966 / 0.632 / 0.764 |
+
+What made the difference, on the tuning set:
+
+| Change | Complete evidence |
+|---|---|
+| v0.4: 5 passages | 0.750 |
+| + correct section labels; contents and index pages no longer searched | 0.773 |
+| + each passage searched under its regulation and section title | **0.864** |
+| + 8 passages instead of 5 (kept as a margin for unseen questions) | 0.864 |
+
+"The bank shall obtain ..." doesn't say whose rule it is. With its title, *RBI (Commercial Banks - Know Your Customer) Directions, 2025 › Chapter VI – Customer Due Diligence › §42*, it does.
+
+| Mode (v0.5, tuning set) | Hit@1 | Recall@5 | Precision@5 | MRR | nDCG@5 | Complete evidence |
 |---|---|---|---|---|---|---|
-| Dense (MiniLM + FAISS) | 0.459 | 0.838 | 0.400 | 0.641 | 0.680 | 9 ms |
-| BM25 | 0.432 | 0.892 | 0.346 | 0.636 | 0.699 | 14 ms |
-| Hybrid (RRF) | **0.541** | 0.919 | 0.405 | 0.706 | 0.755 | 26 ms |
-| Hybrid + rerank (default) | 0.514 | **0.973** | **0.416** | **0.707** | **0.775** | ~0.9 s |
+| Dense (MiniLM + FAISS) | 0.647 | 0.900 | 0.421 | 0.769 | 0.792 | 0.773 |
+| BM25 | 0.515 | 0.855 | 0.335 | 0.661 | 0.696 | 0.705 |
+| Hybrid (RRF) | **0.662** | 0.892 | 0.412 | **0.773** | 0.790 | 0.773 |
+| Hybrid + rerank (default) | 0.632 | **0.966** | **0.459** | 0.764 | **0.811** | **0.864** |
 
-### Precision@k and Recall@k
+Reranking is what fills the passages with the right evidence, at about 1 s per query on a laptop CPU.
 
-| Mode | P@1 | R@1 | P@3 | R@3 | P@5 | R@5 | P@10 | R@10 |
-|---|---|---|---|---|---|---|---|---|
-| Dense | 0.459 | 0.459 | 0.441 | 0.838 | 0.400 | 0.838 | 0.311 | 0.946 |
-| BM25 | 0.432 | 0.432 | 0.369 | 0.865 | 0.346 | 0.892 | 0.265 | 0.919 |
-| Hybrid | 0.541 | 0.541 | 0.432 | 0.838 | 0.405 | 0.919 | 0.332 | 0.973 |
-| Hybrid + rerank | 0.514 | 0.514 | 0.441 | 0.919 | 0.416 | 0.973 | 0.332 | 0.973 |
+The Postgres store, which Docker Compose runs, gained as well. In CI (49 questions, without the RBI part) Recall@5 went from 0.939 to 0.980, and on FAISS + BM25 from 0.918 to 0.980.
 
-A retrieved chunk counts as relevant when its page range overlaps the question's gold pages. Recall@k is the share of questions whose gold passage appears in the top k.
+<details><summary>Chunk size: 900 characters keeps the best recall, but the differences are one or two questions</summary>
 
-### Chunk-size sweep (hybrid + rerank)
+| Chunk / overlap (chars) | Passages | Hit@1 | Recall@5 | Precision@5 | MRR |
+|---|---|---|---|---|---|
+| 600 / 100 | 8,526 | 0.662 | 0.951 | 0.474 | 0.783 |
+| **900 / 150 (default)** | 5,514 | 0.632 | 0.966 | 0.459 | 0.764 |
+| 1,200 / 200 | 4,131 | 0.632 | 0.936 | 0.406 | 0.770 |
+| 1,800 / 300 | 2,844 | 0.647 | 0.936 | 0.382 | 0.774 |
 
-| Chunk / overlap (chars) | Chunks | Median chunk | Hit@1 | Recall@5 | Precision@5 | MRR |
-|---|---|---|---|---|---|---|
-| 300 / 50 | 18,320 | 258 | 0.541 | 0.919 | 0.416 | 0.693 |
-| 600 / 100 | 8,982 | 530 | 0.459 | 0.973 | 0.422 | 0.664 |
-| **900 / 150 (default)** | 5,940 | 817 | 0.514 | 0.973 | 0.416 | 0.707 |
-| 1,200 / 200 | 4,495 | 1,107 | 0.568 | 0.973 | 0.405 | 0.731 |
-| 1,800 / 300 | 3,139 | 1,680 | 0.595 | 0.919 | 0.384 | 0.735 |
-
-At the default size: 344 sections detected, 269 of them split into several chunks; median chunk 817 characters (about 164 tokens), 90th percentile 890; 34 chunks shorter than 50 characters.
+</details>
 
 ### Safety
 
 | Check | Result |
 |---|---|
 | Access-control leakage (restricted document retrieved or cited) | 0 / 5 |
-| Refusal gate, retrieval score only, threshold 0.15 | precision 1.0, recall 1.0 (37 in-corpus vs 10 out-of-corpus) |
+| Altered amount, percentage or deadline in a real answer is caught | 172 / 172 |
+| **Reversed duty (`must` ↔ `must not`) in a real answer is caught** | **172 / 257** |
+| Correct answers withheld by these two checks | 3 / 176 in the v0.5 run; 0 / 279 replayed after the fix |
 | Prompt-injection blocking, tuned set | 10 / 10 |
 | Prompt-injection blocking, **held-out set** | **1 / 10** |
-| Legitimate questions wrongly blocked | 0 / 54 |
+| Legitimate questions wrongly blocked | 0 / 91 |
 | PII redaction (Aadhaar, PAN, card, phone, email, IFSC, account no.) | 6 / 6 cases |
-| Wrong figures caught (answer number not in cited passage) | 12 / 12 cases |
 
-### What the numbers show
-
-- **Hybrid beats either retriever alone:** 8 points more Hit@1 than dense, 3 points more Recall@5 than BM25.
-- **Reranking buys recall at a latency cost.** Recall@5 rises from 0.919 to 0.973 and nDCG@5 from 0.755 to 0.775, but each query takes about 0.9 s on CPU, roughly 33× slower than hybrid alone, and Hit@1 drops slightly. The best chunk is ranked first only about half the time, so the generator needs the top 5, not just the top 1.
-- **Chunk size trades ranking against recall.** From 600 characters up, larger chunks put the right page first more often (Hit@1 0.459 → 0.595, MRR 0.664 → 0.735), but recall drops at 1,800 (0.973 → 0.919). 900–1,200 is the balance point; 1,200 is a candidate default.
-- **Precision@k has a ceiling.** Each question has one relevant passage spanning 1–5 pages, so even a perfect retriever can't reach P@5 = 1.0. Read it together with recall.
+Both full runs found faults in the checks, not only in the answers:
+- **v0.4:** models write `... five years. [1]`, with the marker after the full stop. The checks took such a sentence for an uncited one, so most answers were never fully checked. A footnote number stuck to a figure (`$500,000.12`) and formulas counted as wrong figures.
+- **v0.5:** the duty check withheld three correct answers. It missed "**No** bank, and no director, officer or agent of a bank ... **may** notify", read "situations in which verification cannot be completed" as a prohibition, and compared a sentence that states several duties with a single rule. After the fix, a fresh test on 40 randomly drawn rules gave 0 false alarms on faithful paraphrases and caught 34 of 37 reversed ones.
 
 ### Limits of these numbers
 
-- **Retrieval only.** Answer correctness, citation precision and cost with an API model haven't been measured on the full set yet. Run `python -m eval.evaluate` with `OPENAI_API_KEY` set.
-- **Small, author-written eval set.** With 37 questions, one question moves a score by 2.7 points, and questions written while reading the source tend to be easier than real user questions.
-- **The refusal result is optimistic.** A perfect score most likely means the 10 out-of-corpus questions are easy to tell apart, not that refusal is solved.
-- **Latency** was measured on GitHub Actions CPU runners: no GPU, no load test.
-- **KYC/AML sources are older versions** (FFIEC 2014, RBI 2018).
+- **Small question sets, drafted with an AI assistant** from the source text, as were the reference answers and the 16 graded in advance. No compliance expert has reviewed them. With 36 held-out questions, one question is 2.8 points.
+- **Search misses part of the evidence for 7 of the 36 held-out questions.** The embedding and reranking models are small and don't connect everyday words with legal ones. Rewriting the question in regulatory terms, or a stronger embedding model, is the next thing to try.
+- **The duty-reversal check misses a third of the reversals.** It is rule-based and models paraphrase. Treat it as a safety net, not a guarantee.
+- **Conditions aren't checked.** If the source gives 30 days in one case and 60 in another, an answer that swaps them passes. Paragraph numbers mentioned in the text of an answer aren't checked either, only its `[n]` citations.
+- **`REFUSAL_THRESHOLD` stays at 0.15** although the sweep suggests 0.65. On the tuning set 0.65 costs nothing; on the held-out questions it would refuse three correct answers.
+- **The FFIEC manual is the 2014 edition**, so US answers may be out of date.
+- **CI scores a partial corpus.** RBI's site doesn't serve its PDF to GitHub's servers, so CI skips the questions that need it and says how many. The numbers above come from full local runs on the FAISS + BM25 store.
+- **Latency** was measured on one laptop: no GPU, no load test.
 
 ---
 
@@ -148,7 +171,7 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements-dev.txt
 python -m scripts.download_corpus                 # the 3 PDFs -> data/raw (git-ignored)
 python -m src.rag.cli build                       # FAISS + BM25 files (STORE_BACKEND=local)
-uvicorn src.rag.api:app --reload
+uvicorn src.rag.api:app                           # loads the models first, then open http://localhost:8000
 ```
 
 ### Using OpenAI or Anthropic
@@ -170,10 +193,10 @@ curl -s localhost:8000/v1/query -H "X-API-Key: demo-aml-key" -H "Content-Type: a
 # User (JWT from your IdP; for dev, mint one)
 TOKEN=$(python -m src.rag.cli token priya --role privacy_officer)
 curl -s localhost:8000/v1/query -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-     -d '{"question":"What is the breach notification deadline?"}'
+     -d '{"question":"How does the Adam optimizer adapt the learning rate?"}'
 ```
 
-Response: `answer`, `refused` and `refusal_reason`, `citations[]` (doc, §section, page, snippet), `citation_report` (`verified`/`partial`/`uncited`, plus offending sentences), `usage` (model, tokens, cost), `latency_ms` per stage, `request_id`.
+Response: `answer`, `refused` and `refusal_reason`, `citations[]` (doc, §section, page, and the part of the passage the answer rests on), `citation_report` (`verified`/`partial`/`uncited`, plus offending sentences), `usage` (model, tokens, cost), `latency_ms` per stage, `request_id`.
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
@@ -200,25 +223,29 @@ These keys are public and are **rejected when `APP_ENV=prod`**. Create real serv
 ```bash
 python -m eval.evaluate --retrieval-only && python -m eval.gate   # what CI runs (the corpus workflow adds --chunk-sweep)
 python -m eval.evaluate                                           # + generation, citations, cost
+python -m eval.evaluate --held-out                                # + the held-out questions; use it once a change is final
 ```
 
 - **Retrieval ablation:** dense vs lexical vs hybrid vs hybrid+rerank, with **Precision@k and Recall@k for k = 1, 3, 5, 10**, plus Hit@1/3/5, MRR, nDCG@5, and Hit@5 per question type. Precision@k is capped at (relevant chunks)/k, so with short single-section answers P@5 tops out around 0.2–0.4; read it alongside recall.
+- **Complete evidence:** 44 questions list the phrases their answer depends on; the score is the share of questions for which all of them are in the passages the model reads. `python -m scripts.label_gold --check` confirms the labels still fit the documents, for when a regulator publishes a new edition.
+- **Held-out questions:** 36 answerable and 5 unanswerable ones, reported apart from everything that is tuned on.
 - **Chunking:** chunk length distribution, plus `--chunk-sweep`, which rebuilds the index at several `CHUNK_SIZE`/overlap settings and re-runs retrieval (gold labels are page-level, so they survive re-chunking)
 - **Guardrails:** attack block rate on the tuned set *and* on a held-out set never used for tuning, false-positive rate on all legitimate questions, PII redaction recall, numeric-grounding accuracy
 - **Refusal:** threshold sweep for gate 1; end-to-end refusal P/R/F1 including near-miss and prompt-injection questions
 - **Citations:** precision against gold pages, and the status mix
+- **Answer quality** (`eval/judge.py`): 44 KYC/AML questions have required facts and a reference answer written from the source text, including conditional rules (30 vs 60 days), prohibitions and cross-document comparisons. An LLM judge (`JUDGE_MODEL`, a stronger model than the generator) marks each fact as stated, missing or contradicted, and code turns that into correct / partial / wrong. Also reported: faithfulness to the retrieved passages, and correct answers wrongly withheld by the output checks. The judge must first agree with 16 answers graded in advance; below 90% its scores are flagged as not trusted. Every answer is saved to `eval/results/answers.jsonl` for review.
 - **Access control:** leakage rate. CI fails on anything above 0.
 - **Latency and cost** over the run
 
-`eval/thresholds.json` holds the minimums CI enforces. They start conservative because no model-backed run had happened when they were set. After the first CI run, raise each one to just under the observed value.
+`eval/thresholds.json` holds the minimums CI enforces, set just under the observed values.
 
 Results from the latest run are in [Results](#results). `scripts/label_gold.py` proposes gold pages for new questions from anchor phrases, for human review.
 
 ## Tests
 
 ```bash
-pytest -q                                                    # 72 unit tests, no models, no services
-TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 6 Postgres + pgvector tests
+pytest -q                                                    # 170 unit tests, no models, no services
+TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 10 Postgres + pgvector tests
 ```
 
 Coverage includes auth (expired and wrong-audience JWTs, demo keys in prod), 401/403/422/429/503 paths, ACL in SQL and in memory, cache isolation by role/index version/model, Redis-down fail-open, retry and backoff classification, prompt-injection framing, incremental ingest (skip / replace / ACL change / prune), audit log, citation verification, all refusal gates, and the eval gate.
@@ -263,7 +290,7 @@ All settings are environment variables. See `.env.example` for the full annotate
 ```
 ├── .github/workflows/        # ci.yml: lint+unit, Postgres, eval gate, docker; corpus.yml: corpus eval + chunk sweep
 ├── Dockerfile, docker-compose.yml, .env.example
-├── migrations/               # 001: documents, chunks (vector + tsvector + roles), audit_log; 002: page_end
+├── migrations/               # 001: documents, chunks (vector + tsvector + roles), audit_log; 002: page_end; 003: index_fingerprint; 004: section titles
 ├── config/                    # users.json (hashed keys), acl.json, pricing.json
 ├── data/raw/                  # corpus PDFs, downloaded by scripts/download_corpus.py (git-ignored)
 ├── scripts/                   # download_corpus, inspect_corpus, label_gold, check_llm
@@ -271,7 +298,8 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   ├── api.py                 # FastAPI: auth, rate limit, request-id, errors, routes
 │   ├── pipeline.py            # cache → retrieve → gates → generate → verify → audit
 │   ├── hybrid_retriever.py    # dense + lexical + RRF + rerank, ablation modes
-│   ├── chunking.py            # glyph cleanup, header/footer removal, headings, page spans
+│   ├── chunking.py            # glyph cleanup, header/footer removal, sections, page spans
+│   ├── headings.py            # which lines are headings, per regulator
 │   ├── ingest.py              # PDF -> pages (PyMuPDF) -> chunks with ACL roles
 │   ├── index.py               # SearchIndex protocol, LocalIndex (FAISS+BM25)
 │   ├── pg_store.py            # PgIndex: pgvector + full-text + SQL ACL + incremental sync
@@ -281,12 +309,14 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   ├── llm.py                 # generator adapter, retries, prompt hardening, cost
 │   ├── citations.py           # citation building + verification
 │   ├── guardrails.py          # injection / PII / numeric-grounding / prompt-leak checks
+│   ├── quantities.py          # figures with units: separators, lakh/crore, number words, currencies
+│   ├── polarity.py            # must / must not / may reversals against the cited clause
 │   ├── observability.py       # stage tracer, JSONL / Postgres audit log, stats
 │   ├── telemetry.py           # JSON logging, request-id context, Prometheus metrics
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
-├── eval/                      # eval_set.json, metrics.py, evaluate.py, gate.py, thresholds.json
+├── eval/                      # eval_set.json, metrics.py, evaluate.py, judge.py, gate.py, thresholds.json
 ├── web/index.html             # dashboard
-└── tests/                     # 72 unit + 6 Postgres integration tests; fixtures/sample_pdfs
+└── tests/                     # 170 unit + 10 Postgres integration tests; fixtures/sample_pdfs
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.

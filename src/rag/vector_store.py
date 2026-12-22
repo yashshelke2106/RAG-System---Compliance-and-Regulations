@@ -30,7 +30,7 @@ class FaissStore:
         import faiss
 
         self.chunks = chunks
-        vectors = embed_texts([c.text for c in chunks])
+        vectors = embed_texts([c.titled_text for c in chunks])
         dim = vectors.shape[1]
         index = faiss.IndexFlatIP(dim)
         index.add(vectors)

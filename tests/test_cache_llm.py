@@ -96,3 +96,45 @@ def test_auto_backend(monkeypatch):
     assert resolve_backend("auto") == "openai"
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     assert resolve_backend("auto") == "anthropic"
+
+
+def test_changing_a_check_invalidates_cached_answers(logger, monkeypatch):
+    from src.rag.config import settings
+    calls = []
+    def gen(q, s):
+        calls.append(q)
+        return fake_gen("EDD is required where the customer is a Politically Exposed Person [1].")(q, s)
+    monkeypatch.setattr(pipeline_mod, "generate", gen)
+    p = RAGPipeline(FakeRetriever(), logger, cache=AnswerCache(client=fakeredis.FakeRedis(), ttl_s=60))
+    p.answer("What triggers EDD?", principal=A)
+    monkeypatch.setattr(settings, "refusal_threshold", 0.2)
+    p.answer("What triggers EDD?", principal=A)
+    monkeypatch.setattr(pipeline_mod, "PROMPT", "new prompt")
+    p.answer("What triggers EDD?", principal=A)
+    p.answer("What triggers EDD?", principal=A)          # nothing changed: served from cache
+    assert len(calls) == 3
+
+
+def test_model_is_told_which_regulation_each_passage_comes_from():
+    ch = Chunk("c", "The bank shall update KYC.", "K.pdf", "RBI Directions, 2025", "§42", 636, page_offset=594,
+               heading='Chapter VI › §42 "Periodic" <Updation>')
+    prompt = build_prompt("q?", [ScoredChunk(ch, 0.9)])
+    assert 'source="RBI Directions, 2025 §42, page 42"' in prompt
+    assert prompt.count("<Updation") == 0 and prompt.count('"') % 2 == 0      # a heading can't break out of its attribute
+    assert ch.titled_text == 'RBI Directions, 2025 › Chapter VI › §42 "Periodic" <Updation>\nThe bank shall update KYC.'
+
+
+def test_small_model_loses_passages_not_the_question(monkeypatch):
+    """Flan-T5 reads 1024 tokens and cuts the end of the prompt, which is where the question is."""
+    from src.rag import llm
+
+    class Small:
+        def fits(self, prompt):
+            return len(prompt) < 2600
+
+        def generate(self, prompt):
+            return prompt
+    monkeypatch.setattr(llm, "get_generator", lambda: Small())
+    scored = [ScoredChunk(Chunk(str(i), f"passage {i} " + "x" * 600, "d.pdf", "D", "§1", 1), 0.9) for i in range(8)]
+    prompt = llm.generate("What is due?", scored)
+    assert "QUESTION: What is due?" in prompt and "passage 0" in prompt and "passage 7" not in prompt

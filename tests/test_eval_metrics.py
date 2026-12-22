@@ -1,4 +1,5 @@
 from eval.metrics import (
+    evidence_share,
     gold_ranks,
     hit_at,
     keywords_present,
@@ -64,3 +65,16 @@ def test_page_gold_matching():
     assert matches(ret[0], gold[0]) and not matches(ret[1], gold[0]) and not matches(ret[2], gold[0])
     assert recall_at(ret, gold, 1) == 0.5 and recall_at(ret, gold, 4) == 1.0
     assert precision_at(ret, gold, 4) == 0.5
+
+
+def test_bootstrap_ci():
+    from eval.metrics import bootstrap_ci
+    lo, hi = bootstrap_ci([1.0] * 19 + [0.0] * 18)
+    assert lo < 19 / 37 < hi and hi - lo > 0.25          # 37 questions: a wide interval
+    assert bootstrap_ci([1.0] * 10) == [1.0, 1.0]
+
+
+def test_evidence_share_ignores_spacing_but_needs_the_phrase():
+    passages = ["Retain  records for at\nleast five years.", "Report within 30 days."]
+    assert evidence_share(["at least five years", "30 days"], passages) == 1.0
+    assert evidence_share(["at least five years", "10 days"], passages) == 0.5

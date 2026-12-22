@@ -32,3 +32,12 @@ def test_pipeline_writes_audit_and_cost_log(logger, monkeypatch):
 def test_cost_unknown_price_is_none():
     assert estimate_cost("some-unpriced-model", 1000, 100) is None
     assert estimate_cost("google/flan-t5-base", 1000, 100) == 0.0
+
+
+def test_audit_record_reconstructs_the_answer(logger, monkeypatch):
+    text = "EDD is required where the customer is a Politically Exposed Person [1]."
+    monkeypatch.setattr(pipeline_mod, "generate", fake_gen(text))
+    RAGPipeline(FakeRetriever(), logger).answer("What triggers EDD?")
+    r = logger.read()[0]
+    assert r["answer"] == text and "Politically Exposed" in r["citations"][0]["snippet"]
+    assert set(r["versions"]) == {"app", "index", "prompt", "answer_config"} and r["guardrails"] == []

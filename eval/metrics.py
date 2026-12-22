@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import math
+import random
+import re
 
 Retrieved = tuple  # (doc, section, page, page_end)
 
@@ -43,6 +45,18 @@ def recall_at(retrieved: list, gold: list[dict], k: int) -> float:
         return 0.0
     top = retrieved[:k]
     return sum(1 for g in gold if any(matches(r, g) for r in top)) / len(gold)
+
+
+def squash(s: str) -> str:
+    """Lower case without whitespace: PDFs that lose or add spaces still match."""
+    return re.sub(r"\s+", "", s.lower().replace("‐", "-").replace("–", "-"))
+
+
+def evidence_share(phrases: list[str], passages: list[str]) -> float:
+    """Share of the phrases an answer depends on that the passages contain. Page recall says
+    the right page was found; this says the part of it that holds the answer was."""
+    text = "\n".join(squash(p) for p in passages)
+    return sum(squash(p) in text for p in phrases) / len(phrases)
 
 
 def ndcg_at(retrieved: list, gold: list[dict], k: int) -> float:
@@ -99,6 +113,16 @@ def precision_at(retrieved: list, gold: list[dict], k: int) -> float:
     if k <= 0:
         return 0.0
     return sum(_hits(retrieved[:k], gold)) / k
+
+
+def bootstrap_ci(values: list[float], n_boot: int = 2000, seed: int = 0) -> list[float]:
+    """95% interval for the mean, resampling questions. With a few dozen questions this
+    is wide, which is the point: it shows which differences between modes are noise."""
+    if not values:
+        return [0.0, 0.0]
+    rng = random.Random(seed)
+    means = sorted(sum(rng.choices(values, k=len(values))) / len(values) for _ in range(n_boot))
+    return [round(means[int(0.025 * n_boot)], 3), round(means[int(0.975 * n_boot) - 1], 3)]
 
 
 def describe(values: list[float]) -> dict:

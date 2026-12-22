@@ -32,3 +32,4 @@ eval/results/eval_queries.jsonl
 # Large evaluation corpus: downloaded by scripts/download_corpus.py, never committed
 data/raw/*.pdf
 data/raw/*.PDF
+data/sources/

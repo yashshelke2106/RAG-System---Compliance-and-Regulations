@@ -47,6 +47,13 @@ def test_retries_without_rejected_param():
     assert out.text == "Answer [1]." and "temperature" in c.calls[0] and "temperature" not in c.calls[1]
 
 
+def test_gpt6_models_are_treated_as_reasoning_models_and_priced():
+    for model, cost in (("gpt-6-luna", 0.6), ("gpt-6.1-terra", 6.0)):
+        p = OpenAIGenerator(model, client=FakeClient([])).build_params("q")
+        assert p["reasoning_effort"] == "none" and p["max_completion_tokens"] >= 1024 and "temperature" not in p
+        assert estimate_cost(model, 1_000_000, 1_000_000) == cost
+
+
 def test_empty_answer_from_exhausted_reasoning_budget_is_retried_uncapped():
     c = FakeClient([_resp("", finish="length", pout=2048), _resp("Within 24 hours [1].", pout=120)])
     out = OpenAIGenerator("gpt-5.4-mini", client=c).generate("q")

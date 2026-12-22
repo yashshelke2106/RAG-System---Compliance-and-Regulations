@@ -8,8 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.rag.chunking import SECTION_RE  # noqa: E402
-from src.rag.ingest import read_pdf_pages  # noqa: E402
+from src.rag.ingest import ingest_pdf, read_pdf_pages  # noqa: E402
 
 
 def main() -> None:
@@ -26,8 +25,8 @@ def main() -> None:
         for line, n in norm.most_common(25):
             if n >= 0.05 * len(pages):
                 print(f"   {n:5d}  {line[:100]}")
-        heads = [(p.page, ln.strip()) for p in pages for ln in p.text.splitlines() if SECTION_RE.match(ln)]
-        print(f"-- current SECTION_RE matches: {len(heads)}; sample:")
+        heads = list({(c.doc_title, c.heading): (c.page, c.heading) for c in reversed(ingest_pdf(pdf))}.values())[::-1]
+        print(f"-- sections found: {len(heads)}; sample:")
         step = max(1, len(heads) // 40)
         for pg, ln in heads[::step][:40]:
             print(f"   p{pg:4d}  {ln[:100]}")
