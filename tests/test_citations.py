@@ -86,3 +86,16 @@ def test_a_sentence_citing_several_passages_is_checked_against_all_of_them():
 def test_naming_the_source_is_supported_by_its_title():
     scored = [_sc("§16", 2, "The bank shall frame a policy.", doc="RBI Directions, 2025")]
     assert verify_citations("Under the RBI Directions, 2025, the bank shall frame a policy [1].", scored, 0.9).status == "verified"
+
+
+def test_quote_shows_the_words_the_answer_rests_on():
+    """It used to be the first 240 characters, which often stopped just before the point."""
+    rule = "the QR code generation date is not older than three working days from the date of the video process."
+    text = "(vii) The bank shall redact the Aadhaar number in terms of paragraph 23. " * 5 + f"(viii) The bank shall ensure that {rule} " \
+        + "(ix) Other duties follow here and are not related to this. " * 6
+    scored = [_sc("§26", 33, "Something short."), _sc("§27", 34, text)]
+    answer = "The QR code may be no older than three working days [2]."
+    quote = build_citations(scored, answer)[1].snippet
+    assert rule in quote and quote.startswith("… (viii)") and quote.endswith(" …") and len(quote) < 330
+    assert build_citations(scored, answer)[0].snippet == "Something short."
+    assert build_citations(scored)[1].snippet.startswith("(vii)")          # not cited: the start of the passage

@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-178%20passing-2ecc9b)
+![Tests](https://img.shields.io/badge/tests-179%20passing-2ecc9b)
 
 ---
 
@@ -196,7 +196,7 @@ curl -s localhost:8000/v1/query -H "Authorization: Bearer $TOKEN" -H "Content-Ty
      -d '{"question":"How does the Adam optimizer adapt the learning rate?"}'
 ```
 
-Response: `answer`, `refused` and `refusal_reason`, `citations[]` (doc, §section, page, snippet), `citation_report` (`verified`/`partial`/`uncited`, plus offending sentences), `usage` (model, tokens, cost), `latency_ms` per stage, `request_id`.
+Response: `answer`, `refused` and `refusal_reason`, `citations[]` (doc, §section, page, and the part of the passage the answer rests on), `citation_report` (`verified`/`partial`/`uncited`, plus offending sentences), `usage` (model, tokens, cost), `latency_ms` per stage, `request_id`.
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
@@ -244,7 +244,7 @@ Results from the latest run are in [Results](#results). `scripts/label_gold.py` 
 ## Tests
 
 ```bash
-pytest -q                                                    # 168 unit tests, no models, no services
+pytest -q                                                    # 169 unit tests, no models, no services
 TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 10 Postgres + pgvector tests
 ```
 
@@ -316,7 +316,7 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
 ├── eval/                      # eval_set.json, metrics.py, evaluate.py, judge.py, gate.py, thresholds.json
 ├── web/index.html             # dashboard
-└── tests/                     # 168 unit + 10 Postgres integration tests; fixtures/sample_pdfs
+└── tests/                     # 169 unit + 10 Postgres integration tests; fixtures/sample_pdfs
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.

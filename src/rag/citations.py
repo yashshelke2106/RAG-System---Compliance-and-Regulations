@@ -42,13 +42,34 @@ _STOP = set(
 )
 
 
-def build_citations(scored: list[ScoredChunk]) -> list[Citation]:
+def excerpt(text: str, claim: str, width: int = 320) -> str:
+    """The part of a passage that a claim rests on, so a reader can check the answer against
+    the source's own words. The start of the passage is often about something else."""
+    text = " ".join(text.split())
+    if len(text) <= width:
+        return text
+    words = _content_words(claim)
+    sentences = {0} | {m.end() for m in re.finditer(r"(?<=[.;:])\s", text)}
+    starts = sentences | {text.rfind(" ", 0, i) + 1 for i in range(0, len(text) - width, 40)}
+
+    def score(s: int) -> int:                # an amount or a deadline is what a reader looks for first
+        return sum(3 if w[0].isdigit() else 1 for w in words & _content_words(text[s:s + width]))
+    # Among equals, the last sentence start: the quote then opens with the sentence that makes the point.
+    start = max(starts, key=lambda s: (score(s), s in sentences, s)) if words else 0
+    piece = text[start:start + width]
+    if start + width < len(text):
+        piece = piece.rsplit(" ", 1)[0] + " …"
+    return ("… " if start else "") + piece
+
+
+def build_citations(scored: list[ScoredChunk], answer: str = "") -> list[Citation]:
+    claims: dict[int, str] = {}
+    for sentence in split_sentences(answer):
+        for m in used_markers(sentence):
+            claims[m] = f"{claims.get(m, '')} {sentence}"
     cites: list[Citation] = []
     for i, sc in enumerate(scored, start=1):
         c = sc.chunk
-        snippet = c.text.strip().replace("\n", " ")
-        if len(snippet) > 240:
-            snippet = snippet[:237] + "..."
         cites.append(
             Citation(
                 marker=f"[{i}]",
@@ -57,7 +78,7 @@ def build_citations(scored: list[ScoredChunk]) -> list[Citation]:
                 section=c.section,
                 page=c.page,
                 page_end=c.page_end or c.page,
-                snippet=snippet,
+                snippet=excerpt(c.text, claims.get(i, "")),
             )
         )
     return cites

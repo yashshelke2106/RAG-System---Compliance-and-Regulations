@@ -147,7 +147,7 @@ class RAGPipeline:
                     self._refuse(ans, "duty_reversed")
                 else:
                     ans.answer = g_out.text
-                    ans.citations = filter_to_used(clean, build_citations(scored))
+                    ans.citations = filter_to_used(clean, build_citations(scored, clean))
                 if ans.refused:
                     ans.withheld_answer = redact_pii(clean)[0]
 
