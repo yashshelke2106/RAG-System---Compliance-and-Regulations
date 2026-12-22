@@ -27,13 +27,20 @@ import time
 from . import __version__
 from .access import SYSTEM, Principal
 from .cache import AnswerCache, cache_key
-from .citations import build_citations, filter_to_used, split_sentences, strip_invalid_markers, verify_citations
+from .citations import (
+    build_citations,
+    filter_to_used,
+    outline,
+    split_sentences,
+    strip_invalid_markers,
+    verify_citations,
+)
 from .config import settings
 from .guardrails import check_input, check_output, is_non_answer, redact_pii
 from .hybrid_retriever import HybridRetriever
 from .llm import INSUFFICIENT, PROMPT, GenerationError, generate, model_name
 from .observability import Tracer, build_record, get_logger
-from .schemas import Answer, Usage
+from .schemas import Answer, CitationReport, Usage
 from .telemetry import record_answer
 
 REFUSAL_MESSAGE = (
@@ -148,8 +155,12 @@ class RAGPipeline:
                 else:
                     ans.answer = g_out.text
                     ans.citations = filter_to_used(clean, build_citations(scored, clean))
+                    ans.outline = outline(ans.answer, scored)
+                    if g_out.text != clean:                                 # the report quotes sentences too
+                        ans.citation_report = verify_citations(ans.answer, scored)
                 if ans.refused:
-                    ans.withheld_answer = redact_pii(clean)[0]
+                    ans.withheld_answer = redact_pii(clean)[0]              # for the audit log only, so the
+                    ans.citation_report = CitationReport(report.status)     # report must not quote it either
 
         ans.latency_ms = tracer.finish()
         self._emit(ans, principal, [s.chunk.chunk_id for s in scored], cache_hit=False)

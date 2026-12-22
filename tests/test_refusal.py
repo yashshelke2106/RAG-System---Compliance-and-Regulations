@@ -30,6 +30,22 @@ def test_answers_above_threshold(logger, monkeypatch):
     assert ans.citation_report.status == "verified"
 
 
+def test_a_withheld_answer_is_not_returned_in_the_citation_report(logger, monkeypatch):
+    """The report quotes the answer's sentences, and the API returns the report."""
+    monkeypatch.setattr(pipeline_mod, "generate",
+                        fake_gen("EDD is not required for a Politically Exposed Person [1]. Fines reach 700 dollars."))
+    ans = RAGPipeline(FakeRetriever(), logger).answer("Is EDD required for a PEP?")
+    assert ans.refused and "700" in ans.withheld_answer
+    assert "700" not in str(ans.to_dict()) and "not required" not in str(ans.to_dict())
+
+
+def test_personal_data_is_taken_out_of_the_whole_reply(logger, monkeypatch):
+    monkeypatch.setattr(pipeline_mod, "generate", fake_gen(
+        "EDD is required where the customer is a Politically Exposed Person [1]. Write to officer@bank.example."))
+    ans = RAGPipeline(FakeRetriever(), logger).answer("Is EDD required for a PEP?")
+    assert not ans.refused and "officer@bank.example" not in str(ans.to_dict())
+
+
 def test_gate2_model_insufficient(logger, monkeypatch):
     monkeypatch.setattr(pipeline_mod, "generate", fake_gen("INSUFFICIENT_CONTEXT"))
     ans = RAGPipeline(FakeRetriever(), logger).answer("something not covered")

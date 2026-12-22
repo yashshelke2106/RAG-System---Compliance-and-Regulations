@@ -33,7 +33,9 @@ _SENT_RE = re.compile(r"(?<=[.!?])[\"')\u201d\u2019]*\s+|(?<=\])\s+(?=[A-Z])")
 # "U.S. banks", "Rs. 50,000", "e.g. passports", "No. 81": the full stop doesn't end a sentence.
 _ABBREV = re.compile(r"\b(?:(?:[A-Z]\.){2,}|(?:e\.g|i\.e|vs|cf|Rs|Art|Sec|Para|Fig|Eq|Ch|Mr|Mrs|Ms|Dr|approx)\.)$")
 _NUMBERED = re.compile(r"\bNos?\.$")            # an abbreviation only before a digit; "No. A bank ..." is an answer
+_LIST_NUMBER = re.compile(r"(?:^|\n)\s*\d{1,2}\.$")          # "1." at the start of a line
 _YES_NO = re.compile(r"^(?:yes|no)[.,!]?$", re.I)
+_LEAD_IN = re.compile(r":$|^(?:not necessarily|not always|it depends)\W*$", re.I)   # its support follows
 _LEADING_MARKERS = re.compile(r"^((?:\[\d+\]\s*)+)")
 _WORD_RE = re.compile(r"[a-z0-9]+")
 _STOP = set(
@@ -62,6 +64,68 @@ def excerpt(text: str, claim: str, width: int = 320) -> str:
     return ("… " if start else "") + piece
 
 
+def key_sentences(text: str, claim: str, most: int = 5) -> list[str]:
+    """The fewest sentences of a passage that together carry a claim, the most important
+    first. A client can mark them in the excerpt or on the page itself (pages.py)."""
+    left = whole = _content_words(claim)
+    split = re.split(r"(?<=[.;:])\s+(?:(?:and|or)\s+(?=\())?", " ".join(text.split()))    # "...; and (d) conduct"
+    parts = [(p, _content_words(p)) for p in split if p]
+
+    def adds(words: set[str]) -> int:
+        return sum(3 if w[0].isdigit() else 1 for w in left & words)
+    out: list[str] = []
+    while parts and len(out) < most:
+        best = max(parts, key=lambda p: (adds(p[1]), -len(p[1])))
+        if adds(best[1]) < 2:
+            break
+        parts.remove(best)
+        # A further sentence has to add much, or be mostly about the claim ("(c) the source of
+        # wealth"), and then make a point itself, not announce one ("Two conditions apply:").
+        on_topic = len(whole & best[1]) >= 0.4 * len(best[1]) and not best[0].endswith(":")
+        if not out or adds(best[1]) >= 4 or on_topic:
+            out.append(best[0])
+            left = left - best[1]
+    return out
+
+
+def outline(answer: str, scored: list[ScoredChunk], threshold: float | None = None) -> list[list[dict]]:
+    """The answer as paragraphs of sentences, for a client to show what rests on what:
+    {text, markers, sources, status}. `markers` stand after the sentence, `sources` are the
+    passages behind it. The status is
+
+      cited     the sentence names a source, which shares its words
+      shared    it names none, but the source named next in the paragraph shares its words:
+                "Aadhaar isn't mandatory. It is needed for a subsidy [1]."
+      weak      the source it names shares few words with it
+      uncited   nothing backs it
+      lead      it only introduces what follows: "These limits apply:"
+    """
+    threshold = settings.citation_support_threshold if threshold is None else threshold
+
+    def backed(sentence: str, markers: list[int]) -> bool:
+        return support_score(sentence, "\n".join(scored[m - 1].chunk.titled_text for m in markers)) >= threshold
+    out = []
+    for paragraph in re.split(r"\n\s*\n|\n(?=\s*(?:[-*•]|\d{1,2}[.)])\s)", answer.strip()):
+        sentences: list[dict] = []
+        named: list[int] = []                    # by the sentence itself or the next one that names any
+        for s in reversed(split_sentences(paragraph)):
+            text = re.sub(r"\s+([.,;:])", r"\1", _MARKER_RE.sub("", s)).strip()
+            markers = [m for m in dict.fromkeys(int(m) for m in _MARKER_RE.findall(s)) if 1 <= m <= len(scored)]
+            named = markers or named
+            if markers:
+                status = "cited" if backed(s, markers) else "weak"
+            elif _LEAD_IN.search(text):
+                status = "lead"
+            else:
+                status = "shared" if named and backed(s, named) else "uncited"
+            if text:
+                sentences.append({"text": text, "markers": markers, "status": status,
+                                  "sources": [] if status in ("lead", "uncited") else named})
+        if sentences:
+            out.append(sentences[::-1])
+    return out
+
+
 def build_citations(scored: list[ScoredChunk], answer: str = "") -> list[Citation]:
     claims: dict[int, str] = {}
     before = ""                  # "No, it isn't mandatory. But ... [1]": the marker stands for both sentences
@@ -74,15 +138,21 @@ def build_citations(scored: list[ScoredChunk], answer: str = "") -> list[Citatio
     cites: list[Citation] = []
     for i, sc in enumerate(scored, start=1):
         c = sc.chunk
+        keys = key_sentences(c.text, claims.get(i, ""))
         cites.append(
             Citation(
                 marker=f"[{i}]",
                 source=c.citation(),
                 doc_id=c.doc_id,
-                section=c.section,
+                section=c.section_name,
                 page=c.page,
                 page_end=c.page_end or c.page,
                 snippet=excerpt(c.text, claims.get(i, "")),
+                title=c.doc_title,
+                chapter=c.heading.rpartition(" › ")[0] if c.section.startswith("§") else "",
+                page_offset=c.page_offset,
+                quote=keys[0] if keys else "",
+                quotes=sorted(keys, key=" ".join(c.text.split()).index),
             )
         )
     return cites
@@ -119,7 +189,8 @@ def split_sentences(answer: str) -> list[str]:
     text, pieces, start = answer.strip(), [], 0
     for m in _SENT_RE.finditer(text):
         before, after = text[start:m.start()], text[m.end():m.end() + 1]
-        if after.islower() or _ABBREV.search(before) or (after.isdigit() and _NUMBERED.search(before)):
+        if (after.islower() or _ABBREV.search(before) or _LIST_NUMBER.search(before)
+                or (after.isdigit() and _NUMBERED.search(before))):
             continue
         pieces.append(text[start:m.end()].strip())
         start = m.end()

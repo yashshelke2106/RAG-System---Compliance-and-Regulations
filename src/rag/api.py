@@ -9,7 +9,10 @@ Auth (either):
 
 Endpoints
   POST /v1/query      grounded answer, citations, citation report, usage, latency
-  GET  /v1/documents  documents visible to the caller (postgres backend)
+  GET  /v1/documents  documents visible to the caller
+  GET  /v1/pages/{doc_id}/{page}   a page of one of them, as an image
+  POST /v1/locate     where quoted sentences stand on their page
+  GET  /              the dashboard (web/)
   GET  /admin/stats   p50/p95 latency, refusals, tokens, cost from the audit log (admin)
   GET  /metrics       Prometheus exposition
   GET  /health        liveness (process is up)
@@ -18,6 +21,7 @@ Endpoints
 from __future__ import annotations
 
 import logging
+import mimetypes
 import os
 import time
 import uuid
@@ -25,14 +29,15 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Security
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Security
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
-from . import __version__
+from . import __version__, pages
 from .access import Principal, TokenError, UserDirectory, can_access, principal_from_jwt
 from .cache import AnswerCache, RateLimiter, get_redis
 from .config import settings
@@ -93,14 +98,26 @@ def current_principal(
     return principal
 
 
-def rate_limited_principal(
-    principal: Principal = Depends(current_principal), limiter: RateLimiter = Depends(get_limiter)
-) -> Principal:
-    ok, retry = limiter.hit(principal.user_id)
+def _within_limit(principal: Principal, limiter: RateLimiter, bucket: str = "", times: int = 1) -> Principal:
+    ok, retry = limiter.hit(principal.user_id + bucket, times)
     if not ok:
         RATE_LIMITED.inc()
         raise HTTPException(429, detail="Rate limit exceeded", headers={"Retry-After": str(retry)})
     return principal
+
+
+def rate_limited_principal(
+    principal: Principal = Depends(current_principal), limiter: RateLimiter = Depends(get_limiter)
+) -> Principal:
+    return _within_limit(principal, limiter)
+
+
+def page_reader(
+    principal: Principal = Depends(current_principal), limiter: RateLimiter = Depends(get_limiter)
+) -> Principal:
+    """Pages cost far less than answers, but drawing them isn't free: ten per question allowed,
+    counted apart, so turning pages never uses up the questions."""
+    return _within_limit(principal, limiter, ":pages", times=10)
 
 
 def require_admin(principal: Principal = Depends(current_principal)) -> Principal:
@@ -193,11 +210,34 @@ class QueryRequest(BaseModel):
 
 
 # ---- routes ------------------------------------------------------------------------
+# The dashboard loads nothing from other sites and runs no inline script. The browser asks for a
+# newer version on every load, so an updated server never meets last week's script.
+ASSET_HEADERS = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"}
+DASHBOARD_HEADERS = ASSET_HEADERS | {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; "
+                               "img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+                               "frame-ancestors 'none'",
+    "Referrer-Policy": "no-referrer"}
+MIME_TYPES = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
+for suffix, kind in MIME_TYPES.items():
+    mimetypes.add_type(kind, suffix)       # Windows reads these from its registry, where they can be wrong
+
+
+class Assets(StaticFiles):
+    def file_response(self, *args, **kwargs) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(ASSET_HEADERS)
+        return response
+
+
+app.mount("/static", Assets(directory=WEB_DIR, check_dir=False), name="static")
+
+
 @app.get("/", include_in_schema=False)
 def dashboard():
     index = WEB_DIR / "index.html"
     if index.exists():
-        return FileResponse(str(index))
+        return FileResponse(str(index), headers=DASHBOARD_HEADERS)
     return JSONResponse({"detail": "Dashboard not found.", "docs": "/docs"}, status_code=404)
 
 
@@ -239,18 +279,57 @@ def query(req: QueryRequest, principal: Principal = Depends(rate_limited_princip
 app.add_api_route("/query", query, methods=["POST"], include_in_schema=False)
 
 
-@app.get("/v1/documents")
-def documents(principal: Principal = Depends(current_principal),
-              pipeline: RAGPipeline = Depends(get_pipeline)) -> list[dict]:
-    idx = pipeline.retriever.index
-    if not hasattr(idx, "documents"):
-        raise HTTPException(501, detail="Document listing needs STORE_BACKEND=postgres")
+def visible_documents(principal: Principal, pipeline: RAGPipeline) -> list[dict]:
     from .schemas import Chunk
 
     def visible(d):
-        probe = Chunk("", "", d["doc_id"], d["title"], "", 0, tuple(d["allowed_roles"]))
-        return can_access(principal, probe)
-    return [d for d in idx.documents() if visible(d)]
+        return can_access(principal, Chunk("", "", d["doc_id"], d["title"], "", 0, tuple(d["allowed_roles"])))
+    return [d for d in pipeline.retriever.index.documents() if visible(d)]
+
+
+@app.get("/v1/documents")
+def documents(principal: Principal = Depends(current_principal),
+              pipeline: RAGPipeline = Depends(get_pipeline)) -> list[dict]:
+    return visible_documents(principal, pipeline)
+
+
+def readable_pdf(doc_id: str, principal: Principal, pipeline: RAGPipeline) -> Path:
+    """The PDF, if the caller may read it. A restricted document looks like one that doesn't
+    exist. The path comes from the index's own list, never from the request."""
+    known = {d["doc_id"] for d in visible_documents(principal, pipeline)}
+    if doc_id not in known:
+        raise HTTPException(404, detail="No such document")
+    return settings.data_dir / doc_id
+
+
+@app.get("/v1/pages/{doc_id}/{page}", response_class=Response)
+def page_image(doc_id: str, page: int, width: int = Query(1000, ge=120, le=1800), trim: bool = True,
+               principal: Principal = Depends(page_reader),
+               pipeline: RAGPipeline = Depends(get_pipeline)) -> Response:
+    pdf = readable_pdf(doc_id, principal, pipeline)
+    try:
+        png = pages.render(pdf, page, width, trim)
+    except pages.PageUnavailable as e:
+        raise HTTPException(404, detail=f"Page not available: {e}") from e
+    log.info("page opened", extra={"user_id": principal.user_id, "doc_id": doc_id, "page": page})
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})   # may be restricted
+
+
+class LocateRequest(BaseModel):
+    doc_id: str = Field(..., max_length=300)
+    page: int = Field(..., ge=1)
+    page_end: int = Field(default=0, ge=0)
+    quotes: list[str] = Field(..., min_length=1, max_length=8)
+
+
+@app.post("/v1/locate")
+def locate(req: LocateRequest, principal: Principal = Depends(page_reader),
+           pipeline: RAGPipeline = Depends(get_pipeline)) -> dict:
+    pdf = readable_pdf(req.doc_id, principal, pipeline)
+    try:
+        return pages.locate(pdf, req.page, req.page_end, [q[:2000] for q in req.quotes])
+    except pages.PageUnavailable as e:
+        raise HTTPException(404, detail=f"Page not available: {e}") from e
 
 
 @app.get("/admin/stats")

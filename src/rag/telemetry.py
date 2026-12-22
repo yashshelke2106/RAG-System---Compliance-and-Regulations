@@ -24,7 +24,7 @@ class JsonFormatter(logging.Formatter):
             "request_id": request_id_var.get(),
             "client_request_id": client_request_id_var.get(),
         }
-        for k in ("user_id", "path", "status", "duration_ms", "method"):
+        for k in ("user_id", "path", "status", "duration_ms", "method", "doc_id", "page"):
             if hasattr(record, k):
                 out[k] = getattr(record, k)
         if record.exc_info:

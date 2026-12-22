@@ -100,9 +100,11 @@ class RateLimiter:
         self._local: dict[str, int] = {}
         self._lock = threading.Lock()
 
-    def hit(self, user_id: str) -> tuple[bool, int]:
+    def hit(self, user_id: str, times: int = 1) -> tuple[bool, int]:
+        """`times`: allow that many times the limit, for requests cheaper than a question."""
         if self.limit <= 0:
             return True, 0
+        limit = self.limit * times
         window = int(time.time() // 60)
         retry = 60 - int(time.time() % 60)
         key = f"crag:rl:{user_id}:{window}"
@@ -112,11 +114,11 @@ class RateLimiter:
                 pipe.incr(key)
                 pipe.expire(key, 61)
                 count = int(pipe.execute()[0])
-                return count <= self.limit, retry
+                return count <= limit, retry
             except Exception as e:  # noqa: BLE001
                 log.warning("rate limiter unavailable (fail-%s): %s", "closed" if self.fail_closed else "open", e)
                 return (not self.fail_closed), retry
         with self._lock:
             self._local = {k: v for k, v in self._local.items() if k.endswith(f":{window}")}
             self._local[key] = self._local.get(key, 0) + 1
-            return self._local[key] <= self.limit, retry
+            return self._local[key] <= limit, retry
