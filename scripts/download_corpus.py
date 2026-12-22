@@ -7,7 +7,7 @@ Documents (all free to download from their official sources; licences below):
   * Understanding-Deep-Learning.pdf - Simon J.D. Prince, MIT Press (CC BY-NC-ND 4.0)
   * Algorithms-Erickson.pdf         - Jeff Erickson, Algorithms (CC BY 4.0)
   * KYC-AML-Compendium.pdf          - merged: FFIEC BSA/AML Examination Manual (US
-                                      government work, public domain) + FATF Recommendations
+                                      government work, public domain) + FATF Recommendations (Oct 2025)
                                       + RBI (Commercial Banks - KYC) Directions, 2025, as
                                       amended up to 27 Nov 2026
 
@@ -99,11 +99,12 @@ SOURCES: dict[str, dict] = {
                 "https://archive.fdic.gov/view/fdic/4074/fdic_4074_DS3.pdf",
                 "https://corpora.tika.apache.org/base/docs/govdocs1/923/923279.pdf",
             ]},
-            {"name": "FATF Recommendations (International Standards on Combating ML/TF)", "pages": 148, "urls": [
+            {"name": "FATF Recommendations (International Standards on Combating ML/TF)", "pages": 152,
+             "edition": "updated October 2025",
+             "sha256": "ba862e1f095bceac22ab9a48863e6e8238016a2ebd61c71718febb5c29c285ab", "urls": [
                 "https://www.fatf-gafi.org/content/dam/fatf-gafi/recommendations/FATF%20Recommendations%202012.pdf.coredownload.inline.pdf",
                 "https://www.fatf-gafi.org/content/dam/fatf-gafi/recommendations/FATF%20Recommendations%202012.pdf.coredownload.pdf",
-                "https://web.archive.org/web/2023id_/https://www.fatf-gafi.org/content/dam/fatf-gafi/recommendations/FATF%20Recommendations%202012.pdf.coredownload.inline.pdf",
-                "https://web.archive.org/web/2020id_/https://www.fatf-gafi.org/media/fatf/documents/recommendations/pdfs/FATF%20Recommendations%202012.pdf",
+                "https://web.archive.org/web/2026id_/https://www.fatf-gafi.org/content/dam/fatf-gafi/recommendations/FATF%20Recommendations%202012.pdf.coredownload.inline.pdf",
             ]},
             # Last part on purpose: an amendment that changes its length can't shift the others.
             {"name": "RBI (Commercial Banks - Know Your Customer) Directions, 2025", "min_pages": 80,

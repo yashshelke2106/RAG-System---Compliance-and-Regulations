@@ -27,7 +27,8 @@ def test_repealed_rbi_direction_is_gone_and_labels_fall_in_the_new_part():
     assert "2025" in parts[-1]["name"] and not any("18MDKYC" in u for p in parts for u in p["urls"])
     start = sum(p["pages"] for p in parts[:-1])
     items = json.loads((ROOT / "eval" / "eval_set.json").read_text(encoding="utf-8"))["in_corpus"]
-    rbi = [i for i in items if i["id"] in ("kyc-11", "kyc-12", "kyc-13")]
+    rbi = [i for i in items if i.get("source") == "rbi"]
+    assert len(rbi) > 15
     assert all(start < p <= start + 103 for i in rbi for g in i["gold"] for p in g["pages"])
 
 
