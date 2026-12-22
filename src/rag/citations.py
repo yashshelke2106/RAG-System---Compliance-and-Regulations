@@ -64,9 +64,13 @@ def excerpt(text: str, claim: str, width: int = 320) -> str:
 
 def build_citations(scored: list[ScoredChunk], answer: str = "") -> list[Citation]:
     claims: dict[int, str] = {}
+    before = ""                  # "No, it isn't mandatory. But ... [1]": the marker stands for both sentences
     for sentence in split_sentences(answer):
-        for m in used_markers(sentence):
-            claims[m] = f"{claims.get(m, '')} {sentence}"
+        before = f"{before} {sentence}"
+        if markers := used_markers(sentence):
+            for m in markers:
+                claims[m] = f"{claims.get(m, '')} {before}"
+            before = ""
     cites: list[Citation] = []
     for i, sc in enumerate(scored, start=1):
         c = sc.chunk

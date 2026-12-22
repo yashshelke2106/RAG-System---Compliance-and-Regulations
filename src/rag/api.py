@@ -36,7 +36,7 @@ from . import __version__
 from .access import Principal, TokenError, UserDirectory, can_access, principal_from_jwt
 from .cache import AnswerCache, RateLimiter, get_redis
 from .config import settings
-from .llm import GenerationError, model_name, resolve_backend
+from .llm import GenerationError, get_generator, model_name, resolve_backend
 from .observability import AuditError, summarize
 from .pipeline import RAGPipeline
 from .telemetry import HTTP, RATE_LIMITED, REGISTRY, client_request_id_var, request_id_var, setup_logging
@@ -122,6 +122,7 @@ async def lifespan(_app: FastAPI):
     try:
         t = time.perf_counter()
         get_pipeline().retriever.warm_up()
+        get_generator()          # importing the client library takes seconds too; this sends no request
         log.info("models loaded in %.1f s", time.perf_counter() - t)
     except HTTPException as e:
         log.warning("pipeline not ready at startup: %s", e.detail)

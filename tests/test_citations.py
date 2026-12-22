@@ -99,3 +99,12 @@ def test_quote_shows_the_words_the_answer_rests_on():
     assert rule in quote and quote.startswith("… (viii)") and quote.endswith(" …") and len(quote) < 330
     assert build_citations(scored, answer)[0].snippet == "Something short."
     assert build_citations(scored)[1].snippet.startswith("(vii)")          # not cited: the start of the passage
+
+
+def test_quote_covers_the_uncited_sentence_before_the_marker():
+    text = "(e) Other rules on proof of address come first and take up some room here, so that the passage is long. " * 2 \
+        + "Aadhaar number is not mandatory for purposes of KYC. However, a customer who wants a subsidy under a notified " \
+        "scheme shall provide the Aadhaar number to the bank. In other cases customers may provide it voluntarily. " \
+        + "The bank shall also follow the instructions of the authority in this regard as issued from time to time. " * 2
+    answer = "No. An Aadhaar number is not mandatory for KYC. However, a customer who wants a subsidy must provide it to the bank [1]."
+    assert build_citations([_sc("§23", 28, text)], answer)[0].snippet.startswith("… Aadhaar number is not mandatory")

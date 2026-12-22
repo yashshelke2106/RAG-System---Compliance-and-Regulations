@@ -4,4 +4,4 @@ Pipeline: ingest -> chunk -> hybrid retrieve (BM25 + dense/FAISS)
           -> cross-encoder rerank -> grounded generate OR refuse.
 """
 
-__version__ = "0.5.3"
+__version__ = "0.5.4"

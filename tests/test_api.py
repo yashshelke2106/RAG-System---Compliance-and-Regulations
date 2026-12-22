@@ -124,5 +124,6 @@ def test_models_load_at_startup_not_on_the_first_question(logger, monkeypatch, f
             if fails:
                 raise OSError("model download failed")
     monkeypatch.setitem(api._state, "pipeline", RAGPipeline(Retriever(), logger))
+    monkeypatch.setattr(api, "get_generator", lambda: calls.append(2))
     with TestClient(api.app) as c:              # runs the start-up code
-        assert calls == [1] and c.get("/health").status_code == 200
+        assert calls == ([1] if fails else [1, 2]) and c.get("/health").status_code == 200
