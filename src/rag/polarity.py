@@ -5,7 +5,7 @@ accounts". For each answer sentence this finds the closest clause in the cited p
 and compares what the two say about duty:
 
     prohibit    must not, may not, prohibited, no bank shall
-    waive       need not, is not required to
+    waive       need not, is not required to, there shall be no need
     oblige      must, shall, should, is required to
     permit      may, can, is allowed to
 
@@ -24,7 +24,7 @@ _PROHIBIT = re.compile(
 _WAIVE = re.compile(
     r"\bneed\s+not\b|\b(?:(?:must|shall|may|will|should)\s+)?(?:not|never)\s+(?:be\s+)?(?:required|obliged|obligated|necessary|mandatory)\b"
     r"|\b(?:do|does|did)(?:\s+not|n['’]t)\s+(?:need|have)\s+to\b|\bexempt(?:ed)?\s+from\b"
-    r"|\bno\s+(?:requirement|obligation)\b", re.I)
+    r"|\b(?:there\s+(?:shall|will|may|should)\s+be\s+)?no\s+(?:need|requirement|obligation|necessity)\b", re.I)
 _OBLIGE = re.compile(
     r"\b(?:must|shall|should|ought\s+to)\b|\b(?:is|are|be|being)\s+(?:\w+\s+)?(?:required|obliged|obligated)\b"
     r"|\b(?:requires?|mandatory|ha(?:s|ve)\s+to|needs?\s+to)\b", re.I)
@@ -45,7 +45,7 @@ _IGNORE = set(
 
 HARD = frozenset({("prohibit", "oblige"), ("prohibit", "permit"), ("oblige", "prohibit"), ("permit", "prohibit"),
                   ("waive", "oblige"), ("oblige", "waive")})
-MIN_OVERLAP = 0.6
+MIN_OVERLAP = 0.4
 
 
 def duties(text: str) -> set[str]:
@@ -61,7 +61,7 @@ def duties(text: str) -> set[str]:
     return out
 
 
-def _stem(w: str) -> str:
+def stem(w: str) -> str:
     for suf in ("ing", "ed", "es", "s"):
         if w.endswith(suf) and len(w) - len(suf) >= 3:
             w = w[: -len(suf)]
@@ -70,7 +70,7 @@ def _stem(w: str) -> str:
 
 
 def _words(text: str) -> set[str]:
-    return {_stem(w) for w in _TOKEN.findall(re.sub(r"\[\d+\]", " ", text.lower())) if w not in _IGNORE}
+    return {stem(w) for w in _TOKEN.findall(re.sub(r"\[\d+\]", " ", text.lower())) if w not in _IGNORE}
 
 
 def duty_conflict(sentence: str, passages: list[str]) -> dict | None:

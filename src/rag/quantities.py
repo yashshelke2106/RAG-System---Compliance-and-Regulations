@@ -43,6 +43,12 @@ _RANGE = re.compile(r"^\s*(?:to|and|or|-|–|—)\s*$", re.I)
 _TIME = {"minute": ("hours", 1 / 60), "hour": ("hours", 1), "day": ("hours", 24), "week": ("hours", 168),
          "month": ("months", 1), "year": ("months", 12)}
 
+# Formulas aren't figures to check: \\(2^n-1\\), $$...$$, "n^1.58".
+_MATH = re.compile(r"\\\(.*?\\\)|\\\[.*?\\\]|\$\$.*?\$\$|\^\s*\{?-?[\d.]+\}?", re.S)
+# A footnote number glued to a figure by PDF extraction: "up to $500,000.12 Any property ...".
+# Only where a new sentence follows, so "$1,234.56 per day" is left alone.
+_GLUED_FOOTNOTE = re.compile(r"(\d{1,3}(?:,\d{2,3})+)\.(\d{1,3})(?=\s+[A-Z(]|\s*$)")
+
 # Not quantities: citation markers, section/page references, numbered-list bullets.
 _NOISE = re.compile(r"\[\d+\]|§\s*\d+(?:\.\d+)*|\b(?:pages?|sections?|paragraphs?|recommendations?)\s+\d+(?:\.\d+)*"
                     r"|(?m:^\s*\d{1,2}[.)]\s)", re.I)
@@ -93,7 +99,7 @@ def _units_of(before: str, after: str) -> tuple[frozenset[str], float]:
 
 
 def quantities(text: str) -> list[Quantity]:
-    text = _NOISE.sub(" ; ", text)
+    text = _NOISE.sub(" ; ", _MATH.sub(" ; ", text))
     text = _SPACED.sub(lambda m: m.group(0).replace(" ", ",").replace("\u00a0", ","), text)
     found = []
     for m in _NUM.finditer(text):
@@ -126,7 +132,8 @@ def is_grounded(q: Quantity, source: list[Quantity]) -> bool:
 
 
 def ungrounded(answer: str, source_text: str) -> list[float]:
-    source = quantities(source_text)
+    # Read a possible glued footnote both ways: the source may really say $500,000.12.
+    source = quantities(source_text) + quantities(_GLUED_FOOTNOTE.sub(r"\1. ", source_text))
     # "one of the duties" is not a figure; "one year" is.
     claims = [q for q in quantities(answer) if q.units or not (q.is_word and q.raw == 1)]
     return sorted({q.raw for q in claims if not is_grounded(q, source)})

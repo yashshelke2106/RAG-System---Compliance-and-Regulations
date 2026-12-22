@@ -22,6 +22,10 @@ CASES = [   # source, answer, figures that must be reported as ungrounded
     ("A threshold no higher than USD/EUR 1 000.", "At most USD 1,000 [1].", []),
     ("A threshold no higher than USD/EUR 1 000.", "At most USD 1 [1].", [1]),
     ("Occasional transactions above USD/EUR 15,000.", "Transactions above EUR 15,000 [1].", []),
+    # PDF extraction glues footnote numbers to figures; formulas aren't figures
+    ("A fine of up to $500,000.12 Any property may be forfeited.", "A fine of up to $500,000 [1].", []),
+    ("A fine of $1,234.56 per day.", "A fine of $1,234 per day [1].", [1234]),
+    ("Towers of Hanoi needs 2^n - 1 moves.", "It takes \\\\(2^n - 1\\\\) moves, or O(n^1.58) [1].", []),
 ]
 
 

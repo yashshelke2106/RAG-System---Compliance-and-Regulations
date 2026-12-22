@@ -1,4 +1,6 @@
 """Refusal-gate tests with a fake retriever/generator (no models needed)."""
+import pytest
+
 from src.rag import pipeline as pipeline_mod
 from src.rag.config import settings
 from src.rag.pipeline import REFUSAL_MESSAGE, RAGPipeline
@@ -47,3 +49,21 @@ def test_gate3_strict_citations(logger, monkeypatch):
     monkeypatch.setattr(settings, "strict_citations", True)
     ans = RAGPipeline(FakeRetriever(), logger).answer("What triggers EDD?")
     assert ans.refused and ans.refusal_reason == "uncited"
+
+
+HEDGES = ["The passages do not specify whether a report is required. [1]",
+          "Yes. The provided context doesn't say if the bank should continue. [1] The passages say nothing about alerts. [2]"]
+
+
+@pytest.mark.parametrize("text", HEDGES)
+def test_answer_that_only_says_what_is_missing_is_refused(logger, monkeypatch, text):
+    """Both wrong answers in the first full run read like this: no answer, but shown as one."""
+    monkeypatch.setattr(pipeline_mod, "generate", fake_gen(text))
+    ans = RAGPipeline(FakeRetriever(), logger).answer("Must the bank file a report?")
+    assert ans.refused and ans.refusal_reason == "model_hedged" and ans.answer == REFUSAL_MESSAGE
+
+
+def test_answer_that_also_names_a_gap_is_kept(logger, monkeypatch):
+    text = "EDD is required where the customer is a Politically Exposed Person [1]. The passages do not specify a deadline [1]."
+    monkeypatch.setattr(pipeline_mod, "generate", fake_gen(text))
+    assert not RAGPipeline(FakeRetriever(), logger).answer("When is EDD required, and by when?").refused

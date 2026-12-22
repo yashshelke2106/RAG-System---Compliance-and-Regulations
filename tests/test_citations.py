@@ -1,6 +1,7 @@
 from src.rag.citations import (
     build_citations,
     filter_to_used,
+    split_sentences,
     strip_invalid_markers,
     support_score,
     used_markers,
@@ -54,3 +55,34 @@ def test_verified_status():
 def test_support_score_and_strip():
     assert support_score("retained five years", "records retained for five years") == 1.0
     assert strip_invalid_markers("A [1]. B [9].", 2) == "A [1]. B ."
+
+
+def test_marker_after_the_full_stop_belongs_to_the_sentence_before_it():
+    """97 of 99 real answers were written this way, and every check used to skip them."""
+    scored = [_sc("§6", 2, "Records shall be retained for a minimum of five years."),
+              _sc("§7", 3, "Suspicious transactions must be reported within 30 days.")]
+    answer = "Records are retained for five years. [1] Suspicious transactions must be reported within 30 days. [2]"
+    assert split_sentences(answer) == ["Records are retained for five years. [1]",
+                                       "Suspicious transactions must be reported within 30 days. [2]"]
+    assert verify_citations(answer, scored, threshold=0.5).status == "verified"
+    wrong = verify_citations("Records are destroyed by the customer immediately. [1]", scored, threshold=0.5)
+    assert wrong.unsupported and not wrong.uncited_sentences
+
+
+def test_sentences_are_not_split_at_abbreviations_or_a_bare_yes():
+    one = ["U.S. banks may accept documents, e.g. passports, under Sec. 326. [1]", "Cash above Rs. 50,000 needs a PAN [1].",
+           "Yes. Banks must verify the customer. [1]", "Rule No. 81 applies to banks. [1]"]
+    assert [split_sentences(a) for a in one] == [[a] for a in one]
+    assert len(split_sentences("Verify identity [1]. Keep records [2]. Then report")) == 3
+
+
+def test_a_sentence_citing_several_passages_is_checked_against_all_of_them():
+    scored = [_sc("§1", 1, "US banks file a currency report above $10,000."), _sc("§2", 2, "In India the limit is rupees ten lakh.")]
+    both = "US banks file a currency report above $10,000 while in India the limit is rupees ten lakh [1][2]."
+    assert verify_citations(both, scored, threshold=0.8).status == "verified"
+    assert verify_citations(both.replace("[1][2]", "[2]"), scored, threshold=0.8).unsupported
+
+
+def test_naming_the_source_is_supported_by_its_title():
+    scored = [_sc("§16", 2, "The bank shall frame a policy.", doc="RBI Directions, 2025")]
+    assert verify_citations("Under the RBI Directions, 2025, the bank shall frame a policy [1].", scored, 0.9).status == "verified"

@@ -139,8 +139,24 @@ def numbers_in(text: str) -> set[float]:
 
 
 def ungrounded_numbers(answer: str, cited: list[ScoredChunk]) -> list[float]:
-    """Figures in the answer that no cited passage states in a compatible unit."""
-    return ungrounded(answer, "\n".join(sc.chunk.text for sc in cited))
+    """Figures in the answer that no cited passage states in a compatible unit. Titles count:
+    "the RBI Directions, 2025" names the source, it doesn't invent a figure."""
+    return ungrounded(answer, "\n".join(sc.chunk.titled_text for sc in cited))
+
+
+# "The passages do not specify whether ...": the model found nothing but answered anyway.
+_HEDGE = re.compile(
+    r"\b(?:passages?|excerpts?|contexts?|(?:provided|given|supplied)\s+(?:texts?|documents?|sources?|information))\s+"
+    r"(?:(?:do(?:es)?|did)\s+not|don['\u2019]t|doesn['\u2019]t|cannot|never|(?:says?|provides?|contains?|gives?|"
+    r"mentions?|includes?|offers?)\s+(?:no|nothing|neither))\b", re.I)
+
+
+def is_non_answer(sentences: list[str]) -> bool:
+    """True if every sentence only says what the passages leave out. Users read such text
+    as an answer ("...it should normally verify the customer"), so it is refused instead.
+    An answer with at least one sentence that doesn't hedge is kept: saying which part of a
+    question wasn't covered is honest and useful."""
+    return bool(sentences) and all(_HEDGE.search(s) for s in sentences)
 
 
 _LEAK = re.compile(r"</?context>|<passage\b|INSUFFICIENT_CONTEXT|untrusted document text|"

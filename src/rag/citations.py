@@ -5,9 +5,9 @@ splits the answer into sentences and, for each one, checks that:
 
   1. it carries at least one marker (else it's an *uncited* sentence),
   2. every marker points to a passage that was actually given (else *invalid*),
-  3. the cited passage lexically supports the sentence: at least
-     CITATION_SUPPORT_THRESHOLD of the sentence's content words appear in it
-     (else *unsupported*),
+  3. the cited passages lexically support the sentence: at least
+     CITATION_SUPPORT_THRESHOLD of its content words appear in them, taken together
+     when it cites several (else *unsupported*),
   4. the sentence doesn't reverse the duty in that passage, "must" against "must
      not" (else *contradicted*; see polarity.py).
 
@@ -23,11 +23,18 @@ from __future__ import annotations
 import re
 
 from .config import settings
-from .polarity import duty_conflict
+from .polarity import duty_conflict, stem
 from .schemas import Citation, CitationReport, ScoredChunk
 
 _MARKER_RE = re.compile(r"\[(\d+)\]")
-_SENT_RE = re.compile(r"(?<=[.!?])\s+|(?<=\])\s+(?=[A-Z])")
+# Sentence ends: a full stop, "!" or "?" and any closing quote or bracket, or a citation
+# marker followed by a new sentence. Checked against _ABBREV before splitting.
+_SENT_RE = re.compile(r"(?<=[.!?])[\"')\u201d\u2019]*\s+|(?<=\])\s+(?=[A-Z])")
+# "U.S. banks", "Rs. 50,000", "e.g. passports", "No. 81": the full stop doesn't end a sentence.
+_ABBREV = re.compile(r"\b(?:(?:[A-Z]\.){2,}|(?:e\.g|i\.e|vs|cf|Rs|Art|Sec|Para|Fig|Eq|Ch|Mr|Mrs|Ms|Dr|approx)\.)$")
+_NUMBERED = re.compile(r"\bNos?\.$")            # an abbreviation only before a digit; "No. A bank ..." is an answer
+_YES_NO = re.compile(r"^(?:yes|no)[.,!]?$", re.I)
+_LEADING_MARKERS = re.compile(r"^((?:\[\d+\]\s*)+)")
 _WORD_RE = re.compile(r"[a-z0-9]+")
 _STOP = set(
     "a an the of to in on for and or is are be by with as at that this it its from "
@@ -49,6 +56,7 @@ def build_citations(scored: list[ScoredChunk]) -> list[Citation]:
                 doc_id=c.doc_id,
                 section=c.section,
                 page=c.page,
+                page_end=c.page_end or c.page,
                 snippet=snippet,
             )
         )
@@ -66,7 +74,7 @@ def filter_to_used(answer: str, citations: list[Citation]) -> list[Citation]:
 
 
 def _content_words(text: str) -> set[str]:
-    return {w for w in _WORD_RE.findall(_MARKER_RE.sub(" ", text.lower())) if w not in _STOP}
+    return {stem(w) for w in _WORD_RE.findall(_MARKER_RE.sub(" ", text.lower())) if w not in _STOP}
 
 
 def support_score(sentence: str, passage: str) -> float:
@@ -77,7 +85,32 @@ def support_score(sentence: str, passage: str) -> float:
 
 
 def split_sentences(answer: str) -> list[str]:
-    return [s.strip() for s in _SENT_RE.split(answer.strip()) if s.strip()]
+    """Sentences, each with its own citation markers.
+
+    Models write both "... five years [1]." and "... five years. [1]". In the second form
+    the marker follows the full stop but still belongs to the sentence before it. Splitting
+    them apart would make the sentence look uncited, and none of the checks below would run
+    on it."""
+    text, pieces, start = answer.strip(), [], 0
+    for m in _SENT_RE.finditer(text):
+        before, after = text[start:m.start()], text[m.end():m.end() + 1]
+        if after.islower() or _ABBREV.search(before) or (after.isdigit() and _NUMBERED.search(before)):
+            continue
+        pieces.append(text[start:m.end()].strip())
+        start = m.end()
+    pieces.append(text[start:].strip())
+
+    out: list[str] = []
+    for piece in pieces:
+        lead = _LEADING_MARKERS.match(piece)
+        if lead and out:
+            out[-1] += " " + lead.group(1).strip()
+            piece = piece[lead.end():].strip()
+        if piece and out and _YES_NO.match(out[-1]):
+            out[-1] += " " + piece          # "Yes." makes no claim of its own
+        elif piece:
+            out.append(piece)
+    return out
 
 
 def verify_citations(answer: str, scored: list[ScoredChunk], threshold: float | None = None) -> CitationReport:
@@ -98,8 +131,8 @@ def verify_citations(answer: str, scored: list[ScoredChunk], threshold: float | 
             continue
         cited_sentences += 1
         valid.update(good)
-        # A sentence is supported if ANY of its cited passages supports it.
-        best = max(support_score(sent, scored[m - 1].chunk.text) for m in good)
+        # "US rules ...; FATF ...; RBI ... [1][3][4]": each passage backs its own part.
+        best = support_score(sent, "\n".join(scored[m - 1].chunk.titled_text for m in good))
         if best < threshold:
             report.unsupported.append({"sentence": sent, "markers": good, "support": round(best, 3)})
         conflict = duty_conflict(sent, [scored[m - 1].chunk.text for m in good])

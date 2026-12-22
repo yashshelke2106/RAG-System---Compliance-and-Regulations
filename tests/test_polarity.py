@@ -25,6 +25,8 @@ FAITHFUL = [
     ("A bank may be required to file a CTR.", "A bank must file a CTR."),
     ("The customer shall not be required to furnish an additional OVD.",
      "The customer need not furnish an additional OVD."),
+    ("There shall be no need for a fresh CDD exercise when a customer transfers an account.",
+     "Banks are not required to repeat the CDD exercise when a customer transfers an account."),
     ("A bank is prohibited from maintaining an account for a foreign shell bank.119 An exception, however, permits a "
      "bank to maintain an account for a foreign shell bank that is a regulated affiliate.120 31 CFR 1010 also requires "
      "that a bank take reasonable steps.",
@@ -50,6 +52,8 @@ def test_reversed_answer_is_never_verified():
     scored = [ScoredChunk(Chunk("c", REVERSED[0][0], "d.pdf", "D", "§1", 1), 0.9)]
     r = verify_citations(REVERSED[0][1][:-1] + " [1].", scored)
     assert r.status == "partial" and r.contradicted[0]["source"] == "prohibit"
+    r = verify_citations(REVERSED[0][1] + " [1]", scored)          # marker after the full stop: how models write it
+    assert r.contradicted
 
 
 def test_pipeline_withholds_reversed_answer(logger, monkeypatch):

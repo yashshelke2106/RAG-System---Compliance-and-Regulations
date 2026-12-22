@@ -2,7 +2,8 @@
 
 Gate 1 (retrieval): best cross-encoder score < REFUSAL_THRESHOLD -> refuse
         without calling the generator (saves cost and latency).
-Gate 2 (generation): the model emits INSUFFICIENT_CONTEXT -> refuse.
+Gate 2 (generation): the model emits INSUFFICIENT_CONTEXT, or only says what the
+        passages leave out -> refuse.
 Gate 3 (citations, optional): STRICT_CITATIONS=true and the answer has no valid
         [n] citation -> refuse rather than return an unverifiable claim.
 
@@ -26,9 +27,9 @@ import time
 from . import __version__
 from .access import SYSTEM, Principal
 from .cache import AnswerCache, cache_key
-from .citations import build_citations, filter_to_used, strip_invalid_markers, verify_citations
+from .citations import build_citations, filter_to_used, split_sentences, strip_invalid_markers, verify_citations
 from .config import settings
-from .guardrails import check_input, check_output, redact_pii
+from .guardrails import check_input, check_output, is_non_answer, redact_pii
 from .hybrid_retriever import HybridRetriever
 from .llm import INSUFFICIENT, PROMPT, GenerationError, generate, model_name
 from .observability import Tracer, build_record, get_logger
@@ -136,7 +137,9 @@ class RAGPipeline:
                 if report.contradicted:
                     ans.guardrails.append("duty_reversed")
                 block_duty = os.environ.get("GUARD_DUTY_ACTION", "block").lower() == "block"
-                if settings.strict_citations and report.status == "uncited":
+                if is_non_answer(split_sentences(clean)):
+                    self._refuse(ans, "model_hedged")                       # Gate 2, in the model's own words
+                elif settings.strict_citations and report.status == "uncited":
                     self._refuse(ans, "uncited")                            # Gate 3
                 elif g_out.blocked:
                     self._refuse(ans, g_out.reason)                         # output guardrail
