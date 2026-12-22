@@ -115,6 +115,10 @@ class Settings:
 
     # Observability
     log_dir: Path = field(default_factory=lambda: ROOT / os.environ.get("LOG_DIR", "storage/logs"))
+    log_answer_text: bool = os.environ.get("LOG_ANSWER_TEXT", "true").lower() == "true"
+    # Refuse to release an answer whose audit record can't be written. Default: on in prod.
+    audit_fail_closed: bool = os.environ.get(
+        "AUDIT_FAIL_CLOSED", str(os.environ.get("APP_ENV", "dev").lower() == "prod")).lower() == "true"
     log_question_text: bool = os.environ.get("LOG_QUESTION_TEXT", "true").lower() == "true"
 
     # Paths

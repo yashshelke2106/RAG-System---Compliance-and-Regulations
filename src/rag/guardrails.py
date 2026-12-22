@@ -10,9 +10,13 @@ INPUT (before retrieval, so nothing below ever sees the raw text):
 
 OUTPUT (after generation):
   * numeric_grounding - every figure in the answer (24 hours, 25 percent, five
-    years, 30 days, 72 ...) must appear in the passages it cites. A wrong number
+    years, $10,000 ...) must appear in the passages it cites, in a compatible
+    unit (see quantities.py). A wrong number
     is the most damaging hallucination in compliance; lexical citation support
     can't catch "48 hours" vs "24 hours". Action: block (default) or flag.
+  * duty_reversed     - the answer says "must" where the cited clause says "must
+    not" (or the reverse). Found by citations.verify_citations, enforced in the
+    pipeline via GUARD_DUTY_ACTION. Action: block (default) or flag.
   * prompt_leak       - answer echoes the system prompt / context tags. Block.
   * pii               - PII in the answer is redacted.
 
@@ -25,6 +29,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from .quantities import quantities, ungrounded
 from .schemas import ScoredChunk
 
 
@@ -128,27 +133,14 @@ def check_input(question: str) -> GuardResult:
 
 
 # ---- output ---------------------------------------------------------------------------
-_WORDNUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
-            "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30,
-            "sixty": 60, "ninety": 90, "hundred": 100}
-_NUM_RE = re.compile(r"\b(\d+(?:\.\d+)?|" + "|".join(_WORDNUM) + r")\b", re.I)
-_MARKER_RE = re.compile(r"\[\d+\]")
-_SECTION_REF = re.compile(r"§\s*\d+(?:\.\d+)*|\bpages?\s+\d+", re.I)
-
-
 def numbers_in(text: str) -> set[float]:
-    text = _SECTION_REF.sub(" ", _MARKER_RE.sub(" ", text))
-    out = set()
-    for m in _NUM_RE.finditer(text):
-        tok = m.group(1).lower()
-        out.add(float(_WORDNUM[tok]) if tok in _WORDNUM else float(tok))
-    return out
+    """Figures as written, ignoring citation markers and section/page references."""
+    return {q.raw for q in quantities(text)}
 
 
 def ungrounded_numbers(answer: str, cited: list[ScoredChunk]) -> list[float]:
-    """Figures in the answer that appear in none of the cited passages."""
-    source = numbers_in(" ".join(sc.chunk.text for sc in cited))
-    return sorted(n for n in numbers_in(answer) if n not in source)
+    """Figures in the answer that no cited passage states in a compatible unit."""
+    return ungrounded(answer, "\n".join(sc.chunk.text for sc in cited))
 
 
 _LEAK = re.compile(r"</?context>|<passage\b|INSUFFICIENT_CONTEXT|untrusted document text|"

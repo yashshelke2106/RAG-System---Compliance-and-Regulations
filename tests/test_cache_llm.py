@@ -96,3 +96,20 @@ def test_auto_backend(monkeypatch):
     assert resolve_backend("auto") == "openai"
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     assert resolve_backend("auto") == "anthropic"
+
+
+def test_changing_a_check_invalidates_cached_answers(logger, monkeypatch):
+    from src.rag.config import settings
+    calls = []
+    def gen(q, s):
+        calls.append(q)
+        return fake_gen("EDD is required where the customer is a Politically Exposed Person [1].")(q, s)
+    monkeypatch.setattr(pipeline_mod, "generate", gen)
+    p = RAGPipeline(FakeRetriever(), logger, cache=AnswerCache(client=fakeredis.FakeRedis(), ttl_s=60))
+    p.answer("What triggers EDD?", principal=A)
+    monkeypatch.setattr(settings, "refusal_threshold", 0.2)
+    p.answer("What triggers EDD?", principal=A)
+    monkeypatch.setattr(pipeline_mod, "PROMPT", "new prompt")
+    p.answer("What triggers EDD?", principal=A)
+    p.answer("What triggers EDD?", principal=A)          # nothing changed: served from cache
+    assert len(calls) == 3

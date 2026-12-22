@@ -3,10 +3,11 @@
 Access control is a WHERE clause on chunks.allowed_roles, so restricted rows are
 excluded by the database itself, inside both the vector and the text search.
 
-Ingestion is incremental: each PDF is hashed; unchanged files are skipped,
-changed files are re-chunked and replaced in one transaction (version + 1), ACL
-changes without content changes only rewrite the roles, and --prune removes
-documents that are no longer in the data folder.
+Ingestion is incremental: each PDF is hashed; files are skipped when neither the PDF
+nor the chunking/embedding settings (index_fingerprint) changed. Changed files are
+re-chunked and replaced in one transaction (version + 1), ACL changes without content
+changes only rewrite the roles, and --prune removes documents that are no longer in
+the data folder.
 """
 from __future__ import annotations
 
@@ -105,9 +106,20 @@ class PgIndex:
         """Changes whenever any document's content or ACL changes -> cache invalidation."""
         with self.pool.connection() as conn:
             rows = conn.execute(
-                "SELECT doc_id, version, array_to_string(allowed_roles, ',') FROM documents ORDER BY doc_id"
+                "SELECT doc_id, version, array_to_string(allowed_roles, ','), index_fingerprint "
+                "FROM documents ORDER BY doc_id"
             ).fetchall()
         return hashlib.sha1(repr(rows).encode()).hexdigest()[:12]
+
+    def matches_config(self) -> bool:
+        """False if any document was embedded or chunked with other settings than the
+        ones this process runs with, e.g. EMBEDDING_MODEL changed but ingest didn't run."""
+        from .ingest import index_fingerprint
+
+        with self.pool.connection() as conn:
+            n = conn.execute("SELECT count(*) FROM documents WHERE index_fingerprint <> %s",
+                             (index_fingerprint(),)).fetchone()[0]
+        return n == 0
 
     def ping(self) -> bool:
         try:
@@ -127,21 +139,22 @@ class PgIndex:
 
     # ---- ingestion -----------------------------------------------------------
     def sync(self, data_dir: Path | None = None, prune: bool = False) -> SyncReport:
-        from .ingest import ingest_pdf
+        from .ingest import index_fingerprint, ingest_pdf
 
         data_dir = Path(data_dir) if data_dir else settings.data_dir
         acl = load_acl()
+        fingerprint = index_fingerprint()
         report = SyncReport()
         pdfs = sorted(data_dir.glob("*.pdf"))
         with self.pool.connection() as conn:
-            existing = {r[0]: (r[1], list(r[2]), r[3]) for r in conn.execute(
-                "SELECT doc_id, sha256, allowed_roles, version FROM documents")}
+            existing = {r[0]: (r[1], list(r[2]), r[3], r[4]) for r in conn.execute(
+                "SELECT doc_id, sha256, allowed_roles, version, index_fingerprint FROM documents")}
 
         for pdf in pdfs:
             doc_id, sha = pdf.name, hashlib.sha256(pdf.read_bytes()).hexdigest()
             roles = list(roles_for_doc(doc_id, acl))
             old = existing.get(doc_id)
-            if old and old[0] == sha:
+            if old and old[0] == sha and old[3] == fingerprint:
                 if sorted(old[1]) != sorted(roles):
                     with self.pool.connection() as conn, conn.transaction():
                         conn.execute("UPDATE documents SET allowed_roles=%s, version=version+1 "
@@ -158,10 +171,10 @@ class PgIndex:
             with self.pool.connection() as conn, conn.transaction():
                 conn.execute("DELETE FROM documents WHERE doc_id=%s", (doc_id,))  # cascades to chunks
                 conn.execute(
-                    "INSERT INTO documents (doc_id, title, sha256, version, allowed_roles, n_pages, n_chunks) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                    "INSERT INTO documents (doc_id, title, sha256, version, allowed_roles, n_pages, n_chunks, "
+                    "index_fingerprint) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
                     (doc_id, chunks[0].doc_title if chunks else pdf.stem, sha, version, roles,
-                     max((c.page for c in chunks), default=0), len(chunks)))
+                     max((c.page for c in chunks), default=0), len(chunks), fingerprint))
                 with conn.cursor() as cur:
                     cur.executemany(
                         "INSERT INTO chunks (chunk_id, doc_id, doc_title, section, page, page_end, text, "

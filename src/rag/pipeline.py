@@ -11,22 +11,26 @@ document hits Gate 1 and gets the same refusal as an out-of-corpus question.
 
 Guardrails (guardrails.py) run before retrieval (prompt injection -> block,
 PII -> redact) and after generation (figures not in the cited passages ->
-block, prompt leakage -> block, PII -> redact).
+block, reversed duties -> block, prompt leakage -> block, PII -> redact).
 
-Answers are cached per (question, roles, index version, model). Every call,
+Answers are cached per (question, roles, index version, model, answer config). Every call,
 cached or not, is timed, exported to Prometheus and written to the audit log.
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import time
 
+from . import __version__
 from .access import SYSTEM, Principal
 from .cache import AnswerCache, cache_key
 from .citations import build_citations, filter_to_used, strip_invalid_markers, verify_citations
 from .config import settings
-from .guardrails import check_input, check_output
+from .guardrails import check_input, check_output, redact_pii
 from .hybrid_retriever import HybridRetriever
-from .llm import INSUFFICIENT, GenerationError, generate, model_name
+from .llm import INSUFFICIENT, PROMPT, GenerationError, generate, model_name
 from .observability import Tracer, build_record, get_logger
 from .schemas import Answer, Usage
 from .telemetry import record_answer
@@ -40,6 +44,23 @@ BLOCKED_MESSAGE = (
     "I can only answer questions about the compliance documents in the knowledge base, "
     "and this request can't be processed. Please rephrase it as a question about policy content."
 )
+
+
+def prompt_version() -> str:
+    return hashlib.sha256(PROMPT.encode()).hexdigest()[:12]
+
+
+def answer_config() -> str:
+    """Fingerprint of everything besides the question, index and model that can change
+    an answer or whether it is released. Part of the cache key and the audit record."""
+    s = settings
+    env = {k: os.environ.get(k, "") for k in (
+        "GUARD_INJECTION_ACTION", "GUARD_PII_ACTION", "GUARD_NUMERIC_ACTION", "GUARD_DUTY_ACTION",
+        "OPENAI_REASONING_EFFORT", "OPENAI_REASONING_MAX_TOKENS")}
+    raw = json.dumps([__version__, prompt_version(), s.refusal_threshold, s.strict_citations,
+                      s.citation_support_threshold, s.reranker_model, s.dense_top_k, s.bm25_top_k, s.fusion_top_k,
+                      s.rerank_top_k, s.rrf_k, s.max_new_tokens, env], sort_keys=True)
+    return hashlib.sha256(raw.encode()).hexdigest()[:12]
 
 
 class RAGPipeline:
@@ -74,7 +95,8 @@ class RAGPipeline:
             return ans
         key = None
         if self.cache is not None and principal is not None:
-            key = cache_key(question, principal.roles, self.index_version(), model_name(), top_k)
+            key = cache_key(question, principal.roles, self.index_version(), model_name(), top_k,
+                            answer_config())
             hit = self.cache.get(key)
             if hit is not None:
                 ans = Answer.from_dict(hit)
@@ -96,7 +118,7 @@ class RAGPipeline:
                     gen = generate(question, scored)
             except GenerationError:
                 ans.refusal_reason, ans.latency_ms = "generation_error", tracer.finish()
-                self.logger.log(build_record(ans, principal, [s.chunk.chunk_id for s in scored]))
+                self.logger.log(self._record(ans, principal, [s.chunk.chunk_id for s in scored]))
                 raise
             ans.usage = gen.usage
             raw = gen.text
@@ -111,23 +133,35 @@ class RAGPipeline:
                 with tracer.stage("output_guard"):
                     g_out = check_output(clean, cited)
                 ans.guardrails += g_out.triggered
+                if report.contradicted:
+                    ans.guardrails.append("duty_reversed")
+                block_duty = os.environ.get("GUARD_DUTY_ACTION", "block").lower() == "block"
                 if settings.strict_citations and report.status == "uncited":
                     self._refuse(ans, "uncited")                            # Gate 3
                 elif g_out.blocked:
                     self._refuse(ans, g_out.reason)                         # output guardrail
+                elif report.contradicted and block_duty:
+                    self._refuse(ans, "duty_reversed")
                 else:
                     ans.answer = g_out.text
                     ans.citations = filter_to_used(clean, build_citations(scored))
+                if ans.refused:
+                    ans.withheld_answer = redact_pii(clean)[0]
 
         ans.latency_ms = tracer.finish()
-        if key is not None:
-            self.cache.set(key, ans.to_dict())
         self._emit(ans, principal, [s.chunk.chunk_id for s in scored], cache_hit=False)
+        if key is not None:                  # after the audit write: never cache an unaudited answer
+            self.cache.set(key, ans.to_dict())
         return ans
 
     def _emit(self, ans: Answer, principal, retrieved: list[str], cache_hit: bool) -> None:
-        self.logger.log(build_record(ans, principal, retrieved, cache_hit=cache_hit))
+        self.logger.log(self._record(ans, principal, retrieved, cache_hit))
         record_answer(ans, cache_hit)
+
+    def _record(self, ans: Answer, principal, retrieved: list[str], cache_hit: bool = False) -> dict:
+        return build_record(ans, principal, retrieved, cache_hit=cache_hit, versions={
+            "app": __version__, "index": self.index_version(), "prompt": prompt_version(),
+            "answer_config": answer_config()})
 
     @staticmethod
     def _refuse(ans: Answer, reason: str) -> None:

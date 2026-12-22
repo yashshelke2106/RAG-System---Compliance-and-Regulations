@@ -37,9 +37,9 @@ from .access import Principal, TokenError, UserDirectory, can_access, principal_
 from .cache import AnswerCache, RateLimiter, get_redis
 from .config import settings
 from .llm import GenerationError, model_name, resolve_backend
-from .observability import summarize
+from .observability import AuditError, summarize
 from .pipeline import RAGPipeline
-from .telemetry import HTTP, RATE_LIMITED, REGISTRY, request_id_var, setup_logging
+from .telemetry import HTTP, RATE_LIMITED, REGISTRY, client_request_id_var, request_id_var, setup_logging
 
 log = logging.getLogger("crag.api")
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
@@ -141,9 +141,10 @@ if settings.cors_origins:
 
 @app.middleware("http")
 async def request_context(request: Request, call_next):
-    rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
-    rid = "".join(ch for ch in rid if ch.isalnum() or ch in "-_")[:64] or uuid.uuid4().hex[:12]
+    rid = uuid.uuid4().hex          # ours, always: it keys the audit log
+    client_rid = "".join(ch for ch in request.headers.get("X-Request-ID", "") if ch.isalnum() or ch in "-_")[:64]
     token = request_id_var.set(rid)
+    client_token = client_request_id_var.set(client_rid or None)
     t = time.perf_counter()
     status = 500
     try:
@@ -158,6 +159,7 @@ async def request_context(request: Request, call_next):
         log.info("request", extra={"method": request.method, "path": route, "status": status,
                                    "duration_ms": round(dur * 1000, 1),
                                    "user_id": getattr(request.state, "user_id", None)})
+        client_request_id_var.reset(client_token)
         request_id_var.reset(token)
 
 
@@ -165,6 +167,12 @@ async def request_context(request: Request, call_next):
 async def _gen_error(_request: Request, exc: GenerationError):
     log.error("generation failed: %s", exc)
     return JSONResponse({"detail": "The answer generator is temporarily unavailable. Please retry."},
+                        status_code=503, headers={"Retry-After": "5"})
+
+
+@app.exception_handler(AuditError)
+async def _audit_error(_request: Request, exc: AuditError):
+    return JSONResponse({"detail": "The audit log is unavailable, so the answer was not released. Please retry."},
                         status_code=503, headers={"Retry-After": "5"})
 
 
@@ -200,6 +208,7 @@ def ready() -> JSONResponse:
         p = get_pipeline()
         idx = p.retriever.index
         checks["index"] = idx.ping() and idx.n_chunks() > 0
+        checks["index_matches_config"] = idx.matches_config()
     except Exception:  # noqa: BLE001
         checks["index"] = False
     if settings.redis_url:

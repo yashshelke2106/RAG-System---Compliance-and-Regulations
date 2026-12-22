@@ -56,6 +56,7 @@ class CitationReport:
     invalid_markers: list[int] = field(default_factory=list)   # [n] beyond the passages given
     uncited_sentences: list[str] = field(default_factory=list)
     unsupported: list[dict[str, Any]] = field(default_factory=list)  # {sentence, marker, support}
+    contradicted: list[dict[str, Any]] = field(default_factory=list)  # {sentence, markers, answer, source, source_text}
 
 
 @dataclass
@@ -79,6 +80,7 @@ class Answer:
     usage: Usage = field(default_factory=Usage)
     latency_ms: dict[str, float] = field(default_factory=dict)
     guardrails: list[str] = field(default_factory=list)   # checks that fired (blocked or not)
+    withheld_answer: str | None = None      # audit only: never returned to the caller or cached
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Answer:

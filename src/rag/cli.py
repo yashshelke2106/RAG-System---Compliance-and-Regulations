@@ -59,25 +59,16 @@ def build(data_dir: str = typer.Option(None, help="Folder of PDFs to ingest.")) 
     """Ingest PDFs and build the local FAISS + BM25 indexes (STORE_BACKEND=local)."""
     from pathlib import Path
 
-    from .bm25_store import BM25Store
+    from .index import build_local_index
     from .ingest import ingest_dir
-    from .vector_store import FaissStore
 
     dd = Path(data_dir) if data_dir else settings.data_dir
     console.print(f"[bold]Ingesting[/bold] PDFs from {dd} ...")
     chunks = ingest_dir(dd)
     console.print(f"  -> {len(chunks)} chunks")
 
-    console.print("Building FAISS dense index ...")
-    fs = FaissStore()
-    fs.build(chunks)
-    fs.save()
-
-    console.print("Building BM25 lexical index ...")
-    bs = BM25Store()
-    bs.build(chunks)
-    bs.save()
-
+    console.print("Building FAISS and BM25 indexes ...")
+    build_local_index(chunks)
     console.print(f"[green]Done.[/green] Indexes saved to {settings.index_dir}")
 
 

@@ -5,8 +5,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-78%20passing-2ecc9b)
-![Recall@5](https://img.shields.io/badge/recall%405-0.973-4f7cff)
+![Tests](https://img.shields.io/badge/tests-122%20passing-2ecc9b)
 
 ---
 
@@ -37,21 +36,23 @@
 | Chunking | PyMuPDF extraction; font-glyph cleanup; repeated header/footer removal; numbered and manual-style heading detection; section-bounded chunks (900 chars, 150 overlap) that record their page range |
 | Retrieval | dense (pgvector HNSW, cosine) + lexical (Postgres full-text, OR-query) → Reciprocal Rank Fusion → cross-encoder rerank |
 | Access control | JWT `roles` claim or hashed API key → roles; `chunks.allowed_roles && $roles` inside both searches; denied users get the same refusal as an out-of-corpus question |
-| Guardrails | input: prompt-injection block, PII (Aadhaar, PAN, card w/ Luhn, phone, email, IFSC, account no.) redacted before retrieval, LLM, cache and logs; output: every figure must appear in the cited passages, prompt-leak block, PII redaction |
-| Grounding | 3 refusal gates; per-sentence citation check (invalid / uncited / unsupported); passages marked as untrusted in the prompt |
+| Guardrails | input: prompt-injection block, PII (Aadhaar, PAN, card w/ Luhn, phone, email, IFSC, account no.) redacted before retrieval, LLM, cache and logs; output: every figure must appear in the cited passages **in the same unit** (`$10,000` ≠ `$10,000,000`, 5 years ≠ 5 months, lakh/crore and number words understood), reversed duties blocked (`must` vs `must not`), prompt-leak block, PII redaction |
+| Grounding | 3 refusal gates; per-sentence citation check (invalid / uncited / unsupported / contradicted); passages marked as untrusted in the prompt |
 | Generation | `LLM_BACKEND=auto`: Claude if `ANTHROPIC_API_KEY` is set, else OpenAI (default `gpt-5.4-mini`), else local Flan-T5. The OpenAI adapter handles reasoning models (`max_completion_tokens`, `reasoning_effort`, unsupported-param retry, empty-output recovery); timeout plus exponential-backoff retries on 429/5xx; 503 on failure (no silent downgrade) |
-| Caching | Redis, keyed by question + **roles** + **index version** + model; ingesting a new doc version or changing an ACL invalidates the cache automatically |
+| Caching | Redis, keyed by question + **roles** + **index version** + model + **answer config** (prompt, thresholds, guardrail settings); ingesting a new doc version or changing an ACL invalidates the cache automatically |
 | Rate limiting | per user per minute in Redis, `429` + `Retry-After`; fails open if Redis is down (configurable) |
-| Ingestion | SHA-256 per PDF: unchanged → skip, changed → replace in one transaction (version + 1), ACL-only change → roles update, `--prune` removes deleted docs |
-| Observability | JSON logs with request ID, `X-Request-ID` header, Prometheus histograms/counters (stage latency, tokens, cost, cache, refusals, citation status), `audit_log` table, `/admin/stats` p50/p95 |
+| Ingestion | SHA-256 per PDF plus a fingerprint of the chunking and embedding settings: both unchanged → skip, changed → replace in one transaction (version + 1), ACL-only change → roles update, `--prune` removes deleted docs |
+| Observability | JSON logs with a server-generated request ID (a caller's `X-Request-ID` is kept separately for correlation), Prometheus histograms/counters (stage latency, tokens, cost, cache, refusals, citation status), `audit_log` table with the answer, cited snippets, guardrails fired and app/index/prompt versions (fails closed in prod), `/admin/stats` p50/p95 |
 | Operations | `/health` (liveness), `/ready` (config, DB, index, Redis, generator), `APP_ENV=prod` fails fast on missing secrets and rejects demo keys |
-| Quality gate | CI runs lint, unit tests, Postgres integration tests, a Docker build, and a model-backed eval that fails the build on regression or any ACL leak |
+| Quality gate | CI runs lint, unit tests, Postgres integration tests, a Docker build, and a model-backed eval on both stores that fails the build on regression or any ACL leak |
 
 ---
 
 ## Results
 
-Measured in CI on the merged code with the real embedding and reranker models, on CPU. **Retrieval only: no LLM is involved in these numbers.**
+Measured in CI with the real embedding and reranker models, on CPU. **Retrieval only: no LLM is involved in these numbers.**
+
+> **These tables are from v0.3**, on the FAISS + BM25 store and a corpus that still held RBI's 2016 KYC Direction, which RBI has since repealed. v0.4 replaces it and also scores the Postgres store; the tables will be updated from that CI run.
 
 ```bash
 python -m scripts.download_corpus && python -m src.rag.cli build
@@ -64,7 +65,7 @@ python -m eval.evaluate --retrieval-only --chunk-sweep      # writes eval/result
 |---|---|---|---|
 | *Understanding Deep Learning*, S. Prince (MIT Press) | AI | 541 | CC BY-NC-ND 4.0 |
 | *Algorithms*, J. Erickson | DSA | 472 | CC BY 4.0 |
-| KYC/AML compendium: FFIEC BSA/AML Examination Manual (2014) + FATF Recommendations + RBI KYC Master Direction (2018) | KYC/AML | 653 (442 + 148 + 63) | FFIEC: US government, public domain; FATF and RBI: official publications |
+| KYC/AML compendium: FFIEC BSA/AML Examination Manual (2014) + FATF Recommendations + RBI KYC Master Direction (2018 edition, now replaced) | KYC/AML | 653 (442 + 148 + 63) | FFIEC: US government, public domain; FATF and RBI: official publications |
 
 **Eval set:** 37 questions (12 AI, 12 DSA, 13 KYC/AML) with hand-reviewed gold pages, 10 out-of-corpus questions (near-miss, unrelated, adversarial), and 5 access-control cases.
 
@@ -125,7 +126,9 @@ At the default size: 344 sections detected, 269 of them split into several chunk
 - **Small, author-written eval set.** With 37 questions, one question moves a score by 2.7 points, and questions written while reading the source tend to be easier than real user questions.
 - **The refusal result is optimistic.** A perfect score most likely means the 10 out-of-corpus questions are easy to tell apart, not that refusal is solved.
 - **Latency** was measured on GitHub Actions CPU runners: no GPU, no load test.
-- **KYC/AML sources are older versions** (FFIEC 2014, RBI 2018).
+- **The FFIEC manual is the 2014 edition.** The RBI part is now the *Commercial Banks – Know Your Customer Directions, 2025*, as updated on 27 November 2026.
+- **The duty-reversal check is rule-based.** On the RBI Directions it caught 243 of 265 mechanically reversed rules, with no false alarms on 539 unmodified sentences. Verbatim text is easier than an LLM's paraphrase, so its false-alarm rate on real answers is still unmeasured.
+- **Conditions aren't checked.** If the source gives 30 days in one case and 60 in another, an answer that swaps them passes.
 
 ---
 
@@ -170,7 +173,7 @@ curl -s localhost:8000/v1/query -H "X-API-Key: demo-aml-key" -H "Content-Type: a
 # User (JWT from your IdP; for dev, mint one)
 TOKEN=$(python -m src.rag.cli token priya --role privacy_officer)
 curl -s localhost:8000/v1/query -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-     -d '{"question":"What is the breach notification deadline?"}'
+     -d '{"question":"How does the Adam optimizer adapt the learning rate?"}'
 ```
 
 Response: `answer`, `refused` and `refusal_reason`, `citations[]` (doc, §section, page, snippet), `citation_report` (`verified`/`partial`/`uncited`, plus offending sentences), `usage` (model, tokens, cost), `latency_ms` per stage, `request_id`.
@@ -217,8 +220,8 @@ Results from the latest run are in [Results](#results). `scripts/label_gold.py` 
 ## Tests
 
 ```bash
-pytest -q                                                    # 72 unit tests, no models, no services
-TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 6 Postgres + pgvector tests
+pytest -q                                                    # 114 unit tests, no models, no services
+TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 8 Postgres + pgvector tests
 ```
 
 Coverage includes auth (expired and wrong-audience JWTs, demo keys in prod), 401/403/422/429/503 paths, ACL in SQL and in memory, cache isolation by role/index version/model, Redis-down fail-open, retry and backoff classification, prompt-injection framing, incremental ingest (skip / replace / ACL change / prune), audit log, citation verification, all refusal gates, and the eval gate.
@@ -263,7 +266,7 @@ All settings are environment variables. See `.env.example` for the full annotate
 ```
 ├── .github/workflows/        # ci.yml: lint+unit, Postgres, eval gate, docker; corpus.yml: corpus eval + chunk sweep
 ├── Dockerfile, docker-compose.yml, .env.example
-├── migrations/               # 001: documents, chunks (vector + tsvector + roles), audit_log; 002: page_end
+├── migrations/               # 001: documents, chunks (vector + tsvector + roles), audit_log; 002: page_end; 003: index_fingerprint
 ├── config/                    # users.json (hashed keys), acl.json, pricing.json
 ├── data/raw/                  # corpus PDFs, downloaded by scripts/download_corpus.py (git-ignored)
 ├── scripts/                   # download_corpus, inspect_corpus, label_gold, check_llm
@@ -281,12 +284,14 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   ├── llm.py                 # generator adapter, retries, prompt hardening, cost
 │   ├── citations.py           # citation building + verification
 │   ├── guardrails.py          # injection / PII / numeric-grounding / prompt-leak checks
+│   ├── quantities.py          # figures with units: separators, lakh/crore, number words, currencies
+│   ├── polarity.py            # must / must not / may reversals against the cited clause
 │   ├── observability.py       # stage tracer, JSONL / Postgres audit log, stats
 │   ├── telemetry.py           # JSON logging, request-id context, Prometheus metrics
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
 ├── eval/                      # eval_set.json, metrics.py, evaluate.py, gate.py, thresholds.json
 ├── web/index.html             # dashboard
-└── tests/                     # 72 unit + 6 Postgres integration tests; fixtures/sample_pdfs
+└── tests/                     # 114 unit + 8 Postgres integration tests; fixtures/sample_pdfs
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.

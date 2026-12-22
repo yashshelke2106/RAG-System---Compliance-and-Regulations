@@ -37,6 +37,29 @@ def read_pdf_pages(path: Path, extractor: str | None = None) -> list[PageText]:
     return [PageText(page=i, text=page.extract_text() or "") for i, page in enumerate(reader.pages, start=1)]
 
 
+CHUNKER_VERSION = 1      # bump when chunking.py or text extraction changes its output
+
+
+def extractor_name() -> str:
+    """The extractor read_pdf_pages will actually use."""
+    import importlib.util
+    import os
+
+    name = os.environ.get("PDF_EXTRACTOR", "auto").lower()
+    if name == "auto":
+        return "pymupdf" if importlib.util.find_spec("fitz") else "pypdf"
+    return name
+
+
+def index_fingerprint(chunk_size: int | None = None, chunk_overlap: int | None = None) -> str:
+    """Identifies everything besides the PDF itself that shapes the stored chunks and
+    vectors. If it changes, unchanged PDFs still have to be re-ingested."""
+    raw = "|".join(map(str, (
+        CHUNKER_VERSION, extractor_name(), settings.embedding_model, chunk_size or settings.chunk_size,
+        settings.chunk_overlap if chunk_overlap is None else chunk_overlap)))
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
 def chunk_id_for(doc_id: str, page: int, section: str, idx: int) -> str:
     raw = f"{doc_id}|{page}|{section}|{idx}"
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]

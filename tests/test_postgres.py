@@ -41,7 +41,8 @@ def index():
 
     with psycopg.connect(URL, autocommit=True) as c:
         c.execute("DROP TABLE IF EXISTS audit_log, chunks, documents, schema_migrations CASCADE")
-    assert migrate(URL, dim=DIM) == ["001_init.sql", "002_page_end.sql"]
+    assert migrate(URL, dim=DIM) == ["001_init.sql", "002_page_end.sql",
+                                       "003_index_fingerprint.sql"]
     assert migrate(URL, dim=DIM) == []          # idempotent
     pool = ConnectionPool(URL, configure=lambda c: (register_vector(c), c.commit()), open=True)
     yield PgIndex(pool=pool, embed_texts=fake_embed, embed_query=lambda q: fake_embed([q])[0])
@@ -62,6 +63,18 @@ def test_sync_is_incremental(index, data_dir):
     v1 = index.version()
     r2 = index.sync(data_dir)
     assert r2.unchanged == sorted(r1.added) and not r2.added and index.version() == v1
+
+
+def test_settings_change_reingests_unchanged_pdfs(index, data_dir, monkeypatch):
+    index.sync(data_dir)
+    n, v = index.n_chunks(), index.version()
+    assert index.matches_config()
+    monkeypatch.setattr(settings, "chunk_size", 300)
+    monkeypatch.setattr(settings, "chunk_overlap", 50)
+    assert not index.matches_config()              # /ready reports this until ingest runs
+    r = index.sync(data_dir)
+    assert len(r.updated) == 3 and not r.unchanged
+    assert index.n_chunks() > n and index.version() != v and index.matches_config()
 
 
 def test_acl_enforced_in_sql(index, data_dir, monkeypatch, tmp_path):
@@ -111,3 +124,16 @@ def test_page_end_roundtrip(index, data_dir):
     index.sync(data_dir)
     hits = index.lexical("enhanced due diligence", 5, SYSTEM)
     assert hits and all(c.page_end >= c.page for c, _ in hits)
+
+
+def test_audit_write_failure(index, monkeypatch):
+    from src.rag.observability import AuditError, PgAuditLogger
+
+    lg = PgAuditLogger(pool=index.pool)
+    rec = {"request_id": "dup", "user_id": "u", "roles": []}
+    lg.log(rec)
+    monkeypatch.setattr(settings, "audit_fail_closed", False)
+    lg.log(rec)                                    # duplicate: logged as an error, not silently dropped
+    monkeypatch.setattr(settings, "audit_fail_closed", True)
+    with pytest.raises(AuditError):
+        lg.log(rec)

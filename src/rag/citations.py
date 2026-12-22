@@ -7,7 +7,9 @@ splits the answer into sentences and, for each one, checks that:
   2. every marker points to a passage that was actually given (else *invalid*),
   3. the cited passage lexically supports the sentence: at least
      CITATION_SUPPORT_THRESHOLD of the sentence's content words appear in it
-     (else *unsupported*).
+     (else *unsupported*),
+  4. the sentence doesn't reverse the duty in that passage, "must" against "must
+     not" (else *contradicted*; see polarity.py).
 
 Status: verified = every sentence cited and supported; partial = some cited;
 uncited = no valid markers at all. Lexical overlap is a cheap, deterministic
@@ -21,6 +23,7 @@ from __future__ import annotations
 import re
 
 from .config import settings
+from .polarity import duty_conflict
 from .schemas import Citation, CitationReport, ScoredChunk
 
 _MARKER_RE = re.compile(r"\[(\d+)\]")
@@ -99,12 +102,15 @@ def verify_citations(answer: str, scored: list[ScoredChunk], threshold: float | 
         best = max(support_score(sent, scored[m - 1].chunk.text) for m in good)
         if best < threshold:
             report.unsupported.append({"sentence": sent, "markers": good, "support": round(best, 3)})
+        conflict = duty_conflict(sent, [scored[m - 1].chunk.text for m in good])
+        if conflict:
+            report.contradicted.append({"sentence": sent, "markers": good, **conflict})
 
     report.valid_markers = sorted(valid)
     report.invalid_markers = sorted(invalid)
     if not valid:
         report.status = "uncited"
-    elif cited_sentences == len(sentences) and not report.unsupported:
+    elif cited_sentences == len(sentences) and not report.unsupported and not report.contradicted:
         report.status = "verified"
     else:
         report.status = "partial"

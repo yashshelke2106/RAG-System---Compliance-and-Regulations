@@ -10,6 +10,8 @@ import time
 from prometheus_client import CollectorRegistry, Counter, Histogram
 
 request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("request_id", default=None)
+# X-Request-ID as sent by the caller: kept for correlation, never used as our own id.
+client_request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("client_request_id", default=None)
 
 
 class JsonFormatter(logging.Formatter):
@@ -20,6 +22,7 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "msg": record.getMessage(),
             "request_id": request_id_var.get(),
+            "client_request_id": client_request_id_var.get(),
         }
         for k in ("user_id", "path", "status", "duration_ms", "method"):
             if hasattr(record, k):
