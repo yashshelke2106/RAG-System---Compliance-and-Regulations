@@ -163,12 +163,12 @@ class AnthropicGenerator:
 
 
 # OpenAI reasoning families: output budget also pays for hidden reasoning tokens.
-_OPENAI_REASONING = ("gpt-5", "o1", "o3", "o4")
+_OPENAI_REASONING = ("gpt-5", "gpt-6", "o1", "o3", "o4")
 
 
 class OpenAIGenerator:
     """Chat Completions adapter that works for both classic (gpt-4.x) and reasoning
-    (gpt-5.x, o-series) models:
+    (gpt-5.x, gpt-6.x, o-series) models:
 
     * uses `max_completion_tokens` (`max_tokens` is deprecated);
     * reasoning models get `reasoning_effort` (OPENAI_REASONING_EFFORT, default

@@ -1,5 +1,5 @@
 {
-  "_comment": "USD per 1M tokens (standard tier, short context). OpenAI prices taken from developers.openai.com/api/docs/pricing on 2026-12-08; re-check before quoting costs. null = unknown -> cost logged as null. Reasoning tokens are billed as output and are included in output_tokens.",
+  "_comment": "USD per 1M tokens (standard tier, short context). OpenAI prices taken from developers.openai.com/api/docs/pricing on 2026-12-08, GPT-6 on 2026-12-22; re-check before quoting costs. null = unknown -> cost logged as null. Reasoning tokens are billed as output and are included in output_tokens.",
   "models": {
     "google/flan-t5-base": {
       "input": 0.0,
@@ -24,6 +24,14 @@
     "gpt-5.4": {
       "input": 2.5,
       "output": 15.0
+    },
+    "gpt-6-luna": {
+      "input": 0.1,
+      "output": 0.5
+    },
+    "gpt-6.1-terra": {
+      "input": 1.0,
+      "output": 5.0
     },
     "gpt-4.1-mini": {
       "input": 0.4,
