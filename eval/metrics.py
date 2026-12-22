@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import random
+import re
 
 Retrieved = tuple  # (doc, section, page, page_end)
 
@@ -44,6 +45,18 @@ def recall_at(retrieved: list, gold: list[dict], k: int) -> float:
         return 0.0
     top = retrieved[:k]
     return sum(1 for g in gold if any(matches(r, g) for r in top)) / len(gold)
+
+
+def squash(s: str) -> str:
+    """Lower case without whitespace: PDFs that lose or add spaces still match."""
+    return re.sub(r"\s+", "", s.lower().replace("‐", "-").replace("–", "-"))
+
+
+def evidence_share(phrases: list[str], passages: list[str]) -> float:
+    """Share of the phrases an answer depends on that the passages contain. Page recall says
+    the right page was found; this says the part of it that holds the answer was."""
+    text = "\n".join(squash(p) for p in passages)
+    return sum(squash(p) in text for p in phrases) / len(phrases)
 
 
 def ndcg_at(retrieved: list, gold: list[dict], k: int) -> float:

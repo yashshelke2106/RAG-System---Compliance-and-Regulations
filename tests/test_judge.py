@@ -76,3 +76,24 @@ def test_eval_set_is_well_formed():
     assert all(i["reference"] and i["gold"] and i["source"] for i in graded)
     cases = ev.EVAL["judge_calibration"]["cases"]
     assert {c["expect"] for c in cases} == {"correct", "partial", "wrong"} and all(items[c["id"]]["facts"] for c in cases)
+    held = ev.EVAL["held_out"]
+    assert len(held["in_corpus"]) == 36 and all(i["facts"] and i["gold"] and i["evidence"] for i in held["in_corpus"])
+    everything = ev.EVAL["in_corpus"] + ev.EVAL["out_of_corpus"] + held["in_corpus"] + held["out_of_corpus"]
+    assert len({i["id"] for i in everything}) == len({i["question"].lower() for i in everything}) == len(everything)
+
+
+def test_held_out_answers_are_graded_and_reported_apart(logger, monkeypatch, tmp_path):
+    item = {"id": "h1", "question": "Deadline?", "type": "direct", "source": "us", "facts": ["a"], "reference": "r",
+            "gold": [{"doc": "AML-Policy.pdf", "pages": [2]}], "evidence": ["Politically Exposed Person"]}
+    monkeypatch.setattr(ev, "OUT", tmp_path)
+    monkeypatch.setattr(pipeline_mod, "generate", fake_gen("EDD is required for a Politically Exposed Person [1]."))
+    pipeline = RAGPipeline(FakeRetriever(), logger)
+    judge = Judge(Scripted('{"facts": ["stated"]}', '{"claims": [{"claim": "c", "supported": true}]}'))
+    h = {"retrieval": ev.retrieval_eval(FakeRetriever(), ("hybrid_rerank",), [item]),
+         "end_to_end": ev.end_to_end_eval(pipeline, [item], []),
+         "answers": ev.answer_eval(pipeline, judge, [item], "held.jsonl")}
+    r = h["retrieval"]["hybrid_rerank"]
+    assert (r["n"], r["complete_evidence"], h["answers"]["accuracy"]) == (1, 1.0, 1.0)
+    assert h["end_to_end"]["citation_precision"] == 1.0 and (tmp_path / "held.jsonl").exists()
+    md = "\n".join(ev.held_out_markdown(h))
+    assert "Answer quality on held-out questions" in md and "hand-graded" not in md

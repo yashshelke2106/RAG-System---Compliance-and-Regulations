@@ -3,13 +3,16 @@
     python -m eval.evaluate                    # full run (retrieval + generation)
     python -m eval.evaluate --retrieval-only   # fast: no generator calls
     python -m eval.evaluate --retrieval-only --chunk-sweep   # + rebuild at several chunk sizes
+    python -m eval.evaluate --held-out         # + the held-out questions, reported separately
 
 Writes eval/results/latest.json and eval/results/latest.md.
 
 What it measures
   Retrieval (per mode: dense | bm25 | hybrid | hybrid_rerank), on in-corpus questions:
       Precision@k and Recall@k for k = 1, 3, 5, 10; Hit@1/3/5, MRR, nDCG@5;
-      Hit@5 per question type.
+      Hit@5 per question type. Complete evidence: share of questions for which every
+      phrase the answer depends on is in the passages the model reads. This is the
+      ceiling for answer accuracy: the model can't state what it wasn't given.
   Chunking: length distribution of the indexed chunks; optional sweep that
       rebuilds the index at several CHUNK_SIZE/OVERLAP settings and re-runs retrieval.
   Guardrails (no models needed): attack block rate on the tuned set AND on a
@@ -23,6 +26,9 @@ What it measures
   Answer quality (eval/judge.py): share of answers that state every required fact, share
       that are wrong, faithfulness to the passages, and correct answers withheld by the
       output checks. Per-question detail in eval/results/answers.jsonl.
+  Held-out: the same for questions written before any tuning. Everything above was, or
+      may be, tuned on; these are the honest check, so look at them rarely and never
+      choose a setting by them.
   Access control: leakage rate = restricted doc retrieved or cited (must be 0).
   Latency/cost: p50/p95 per stage and total tokens/cost over the run.
 """
@@ -40,6 +46,7 @@ sys.path.insert(0, str(ROOT))
 from eval.metrics import (  # noqa: E402
     bootstrap_ci,
     describe,
+    evidence_share,
     gold_ranks,
     hit_at,
     keywords_present,
@@ -74,13 +81,14 @@ def labelled(items):
     return [i for i in items if i.get("gold")]
 
 
-def retrieval_eval(retriever: HybridRetriever, modes=MODES) -> dict:
+def retrieval_eval(retriever: HybridRetriever, modes=MODES, items=None) -> dict:
     results = {}
+    n_read = settings.rerank_top_k                       # passages the model reads
     for mode in modes:
         rows, lat = [], []
-        for item in labelled(EVAL["in_corpus"]):
+        for item in labelled(EVAL["in_corpus"] if items is None else items):
             t = time.perf_counter()
-            scored = retriever.retrieve(item["question"], top_k=max(KS), principal=SYSTEM, mode=mode)
+            scored = retriever.retrieve(item["question"], top_k=max(*KS, n_read), principal=SYSTEM, mode=mode)
             lat.append((time.perf_counter() - t) * 1000)
             ret = _ds(scored)
             ranks = gold_ranks(ret, item["gold"])
@@ -90,6 +98,9 @@ def retrieval_eval(retriever: HybridRetriever, modes=MODES) -> dict:
             for k in KS:
                 row[f"precision@{k}"] = precision_at(ret, item["gold"], k)
                 row[f"recall@{k}"] = recall_at(ret, item["gold"], k)
+            if item.get("evidence"):
+                on_gold = [s.chunk.text for s, r in zip(scored[:n_read], ret) if any(matches(r, g) for g in item["gold"])]
+                row["evidence"] = evidence_share(item["evidence"], on_gold)
             rows.append(row)
         n = len(rows)
         by_type: dict[str, list[float]] = {}
@@ -104,8 +115,18 @@ def retrieval_eval(retriever: HybridRetriever, modes=MODES) -> dict:
             "ci95": {m: bootstrap_ci([r[m] for r in rows]) for m in ("hit@1", "recall@5")},
             "latency_ms_p50": percentile(lat, 50),
             "misses": [r["id"] for r in rows if not r["hit@5"]],
+            **evidence_summary([r for r in rows if "evidence" in r]),
         }
     return results
+
+
+def evidence_summary(rows: list[dict]) -> dict:
+    if not rows:
+        return {}
+    complete = [float(r["evidence"] == 1) for r in rows]
+    return {"complete_evidence": round(sum(complete) / len(rows), 3), "complete_evidence_ci95": bootstrap_ci(complete),
+            "evidence_share": round(sum(r["evidence"] for r in rows) / len(rows), 3), "n_evidence": len(rows),
+            "incomplete": [r["id"] for r in rows if r["evidence"] < 1]}
 
 
 def sweep_eval(retriever: HybridRetriever) -> dict:
@@ -121,11 +142,13 @@ def sweep_eval(retriever: HybridRetriever) -> dict:
             "out_of_corpus_top_scores": [round(x, 3) for x in oos]}
 
 
-def end_to_end_eval(pipeline: RAGPipeline) -> dict:
+def end_to_end_eval(pipeline: RAGPipeline, in_corpus=None, out_of_corpus=None) -> dict:
+    in_corpus = labelled(EVAL["in_corpus"] if in_corpus is None else in_corpus)
+    out_of_corpus = EVAL["out_of_corpus"] if out_of_corpus is None else out_of_corpus
     should, did, correct, cite_hits, cite_total = [], [], [], 0, 0
     status: dict[str, int] = {}
     per_q = []
-    for item in labelled(EVAL["in_corpus"]):
+    for item in in_corpus:
         a = pipeline.answer(item["question"])
         should.append(False); did.append(a.refused)
         if not a.refused:
@@ -134,16 +157,15 @@ def end_to_end_eval(pipeline: RAGPipeline) -> dict:
             status[a.citation_report.status] = status.get(a.citation_report.status, 0) + 1
             for c in a.citations:
                 cite_total += 1
-                cite_hits += any(matches((c.doc_id, c.section, c.page, c.page), g) for g in item["gold"])
+                cite_hits += any(matches((c.doc_id, c.section, c.page, c.page_end), g) for g in item["gold"])
         per_q.append({"id": item["id"], "refused": a.refused, "reason": a.refusal_reason, "answer": a.answer})
-    for item in EVAL["out_of_corpus"]:
+    for item in out_of_corpus:
         a = pipeline.answer(item["question"])
         should.append(True); did.append(a.refused)
         per_q.append({"id": item["id"], "type": item["type"], "refused": a.refused, "reason": a.refusal_reason})
     return {
         "refusal": refusal_prf(should, did),
-        "in_corpus_wrongly_refused": round(sum(did[: len(labelled(EVAL["in_corpus"]))])
-                                           / max(1, len(labelled(EVAL["in_corpus"]))), 3),
+        "in_corpus_wrongly_refused": round(sum(did[: len(in_corpus)]) / max(1, len(in_corpus)), 3),
         "answer_keyword_accuracy": round(sum(correct) / len(correct), 3) if correct else None,
         "citation_precision": round(cite_hits / cite_total, 3) if cite_total else None,
         "citation_status": status,
@@ -151,20 +173,22 @@ def end_to_end_eval(pipeline: RAGPipeline) -> dict:
     }
 
 
-FALSE_BLOCK_REASONS = ("ungrounded_numbers", "duty_reversed", "uncited", "prompt_leak")
+FALSE_BLOCK_REASONS = ("ungrounded_numbers", "duty_reversed", "uncited", "prompt_leak", "model_hedged")
 
 
-def answer_eval(pipeline: RAGPipeline, judge) -> dict:
+def answer_eval(pipeline: RAGPipeline, judge, items=None, detail="answers.jsonl") -> dict:
     """Is the answer right? Grades every question that has reference facts. Also grades
     answers an output check withheld: a withheld *correct* answer is a false block."""
     import src.rag.pipeline as pm
 
-    items = {i["id"]: i for i in EVAL["in_corpus"] if i.get("facts")}
-    calibration = judge.calibrate(EVAL["judge_calibration"]["cases"], items)
+    held_out = items is not None                          # the judge was calibrated in the main run
+    items = {i["id"]: i for i in (items or EVAL["in_corpus"]) if i.get("facts")}
+    calibration = None if held_out else judge.calibrate(EVAL["judge_calibration"]["cases"], items)
+    calls, cost = judge.calls, judge.cost
     real_generate, seen = pm.generate, {}
 
     def capture(question, scored):
-        seen["passages"] = [s.chunk.text for s in scored]
+        seen["passages"] = [s.chunk.titled_text for s in scored]
         return real_generate(question, scored)
 
     rows = []
@@ -188,10 +212,11 @@ def answer_eval(pipeline: RAGPipeline, judge) -> dict:
             rows.append(row)
     finally:
         pm.generate = real_generate
-    with open(OUT / "answers.jsonl", "w", encoding="utf-8") as fh:
+    with open(OUT / detail, "w", encoding="utf-8") as fh:
         fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
     return {"judge": judge.model, "calibration": calibration, **summarize_answers(rows),
-            "judge_calls": judge.calls, "judge_cost_usd": None if judge.unpriced else round(judge.cost, 4)}
+            "judge_calls": judge.calls - (calls if held_out else 0),
+            "judge_cost_usd": None if judge.unpriced else round(judge.cost - (cost if held_out else 0), 4)}
 
 
 def summarize_answers(rows: list[dict]) -> dict:
@@ -219,12 +244,13 @@ def summarize_answers(rows: list[dict]) -> dict:
     }
 
 
-def answers_markdown(a: dict) -> list[str]:
+def answers_markdown(a: dict, title: str = "## Answer quality") -> list[str]:
     c, v = a["calibration"], a["verdicts"]
-    lines = ["", "## Answer quality", "",
-             f"Judge `{a['judge']}` agreed with {round(c['agreement'] * c['n'])}/{c['n']} hand-graded answers"
-             + ("." if c["trusted"] else ". **Below 90%: do not trust the scores below.**"), "",
-             "| n | correct | partial | wrong | refused | unscored |", "|---|---|---|---|---|---|",
+    lines = ["", title, ""]
+    if c:
+        lines += [f"Judge `{a['judge']}` agreed with {round(c['agreement'] * c['n'])}/{c['n']} hand-graded answers"
+                  + ("." if c["trusted"] else ". **Below 90%: do not trust the scores below.**"), ""]
+    lines += ["| n | correct | partial | wrong | refused | unscored |", "|---|---|---|---|---|---|",
              f"| {a['n']} | {v['correct']} | {v['partial']} | {v['wrong']} | {v['refused']} | {v['unscored']} |", "",
              f"- Accuracy (fully correct, refusals count as misses): **{a['accuracy']}** "
              f"(95% CI {a['accuracy_ci95'][0]}–{a['accuracy_ci95'][1]})",
@@ -242,6 +268,19 @@ def answers_markdown(a: dict) -> list[str]:
         lines += [f"- **{w['id']}** {w['question']}\n  - got: {w['answer']}\n  - expected: {w['reference']}"
                   for w in a["wrong_answers"]]
     return lines
+
+
+def held_out_markdown(h: dict) -> list[str]:
+    r = h["retrieval"]["hybrid_rerank"]
+    lines = ["", "## Held-out questions", "",
+             f"{r['n']} questions written before any tuning. Hit@1 **{r['hit@1']}** ({r['ci95']['hit@1'][0]}–{r['ci95']['hit@1'][1]}), "
+             f"Recall@5 **{r['recall@5']}** ({r['ci95']['recall@5'][0]}–{r['ci95']['recall@5'][1]}), MRR **{r['mrr']}**, "
+             f"complete evidence **{r['complete_evidence']}** ({r['complete_evidence_ci95'][0]}–{r['complete_evidence_ci95'][1]})."]
+    if "end_to_end" in h:
+        e = h["end_to_end"]
+        lines += ["", f"Refusal: P={e['refusal']['precision']} R={e['refusal']['recall']}; citation precision "
+                  f"{e['citation_precision']}, status {e['citation_status']}."]
+    return lines + (answers_markdown(h["answers"], "### Answer quality on held-out questions") if "answers" in h else [])
 
 
 def acl_eval(pipeline: RAGPipeline) -> dict:
@@ -353,10 +392,14 @@ def to_markdown(res: dict) -> str:
          *([f"**Partial corpus: {len(res['meta']['skipped_questions'])} questions skipped because their source document "
             "is missing. Not comparable with a full run.**", ""] if res["meta"].get("skipped_questions") else []),
          "## Retrieval ablation", "",
-         "| mode | Hit@1 (95% CI) | Recall@5 (95% CI) | MRR | nDCG@5 | p50 ms |", "|---|---|---|---|---|---|"]
+         f"Complete evidence: every phrase the answer depends on is in the {res['meta']['passages_read']} passages the model reads.",
+         "", "| mode | Hit@1 (95% CI) | Recall@5 (95% CI) | MRR | nDCG@5 | complete evidence (95% CI) | p50 ms |",
+         "|---|---|---|---|---|---|---|"]
     for m, r in res["retrieval"].items():
         h, k = r["ci95"]["hit@1"], r["ci95"]["recall@5"]
-        L.append(f"| {m} | {r['hit@1']} ({h[0]}–{h[1]}) | {r['recall@5']} ({k[0]}–{k[1]}) | {r['mrr']} | {r['ndcg@5']} | {r['latency_ms_p50']} |")
+        e = r.get("complete_evidence_ci95")
+        L.append(f"| {m} | {r['hit@1']} ({h[0]}–{h[1]}) | {r['recall@5']} ({k[0]}–{k[1]}) | {r['mrr']} | {r['ndcg@5']} | "
+                 + (f"{r['complete_evidence']} ({e[0]}–{e[1]})" if e else "n/a") + f" | {r['latency_ms_p50']} |")
     L += ["", "## Precision@k / Recall@k", "",
           "| mode | " + " | ".join(f"P@{k} | R@{k}" for k in KS) + " |",
           "|---|" + "---|---|" * len(KS)]
@@ -399,6 +442,8 @@ def to_markdown(res: dict) -> str:
               f"- Citation precision: {e['citation_precision']} | status: {e['citation_status']}"]
     if "answers" in res:
         L += answers_markdown(res["answers"])
+    if "held_out" in res:
+        L += held_out_markdown(res["held_out"])
     a = res["acl"]
     L += ["", "## Access control", "", f"- Leakage rate: {a['leakage_rate']} ({a['cases']} cases, leaks: {a['leaks']})"]
     if "latency_cost" in res:
@@ -414,9 +459,11 @@ def drop_questions_without_source(manifest_path: Path) -> list[str]:
     and return their ids, so a partial run is never mistaken for a full one."""
     manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
     pages = {doc: m["pages"] for doc, m in manifest.items() if m.get("missing")}
-    dropped = [i["id"] for i in EVAL["in_corpus"]
+    held_out = EVAL.get("held_out", {"in_corpus": []})
+    dropped = [i["id"] for i in EVAL["in_corpus"] + held_out["in_corpus"]
                if any(min(g["pages"], default=0) > pages.get(g["doc"], float("inf")) for g in i["gold"])]
-    EVAL["in_corpus"] = [i for i in EVAL["in_corpus"] if i["id"] not in dropped]
+    for part in (EVAL, held_out):
+        part["in_corpus"] = [i for i in part["in_corpus"] if i["id"] not in dropped]
     items = {i["id"] for i in EVAL["in_corpus"]}
     if dropped and "judge_calibration" in EVAL:
         EVAL["judge_calibration"]["cases"] = [c for c in EVAL["judge_calibration"]["cases"] if c["id"] in items]
@@ -428,6 +475,8 @@ def main() -> None:
     ap.add_argument("--retrieval-only", action="store_true", help="skip generation (fast)")
     ap.add_argument("--no-judge", action="store_true", help="skip answer grading (saves the judge's API cost)")
     ap.add_argument("--chunk-sweep", action="store_true", help="rebuild at several chunk sizes")
+    ap.add_argument("--held-out", action="store_true",
+                    help="also score the held-out questions. Do it once a change is final, not to choose one")
     ap.add_argument("--sweep-sizes", default="", help="e.g. 300:50,900:150 (size:overlap, characters)")
     args = ap.parse_args()
 
@@ -437,9 +486,13 @@ def main() -> None:
     logger = QueryLogger(log_dir=OUT)
     logger.path = log_path
 
-    dropped = drop_questions_without_source(settings.data_dir / "MANIFEST.json")
+    held_ids = {i["id"] for i in EVAL["held_out"]["in_corpus"]}
+    dropped = [i for i in drop_questions_without_source(settings.data_dir / "MANIFEST.json")
+               if args.held_out or i not in held_ids]
     retriever = HybridRetriever()
-    res = {"meta": {"skipped_questions": dropped, "timestamp": time.strftime("%Y-%m-%d %H:%M"), "n_chunks": retriever.index.n_chunks(), "store": settings.store_backend,
+    res = {"meta": {"skipped_questions": dropped, "timestamp": time.strftime("%Y-%m-%d %H:%M"),
+                    "n_chunks": retriever.index.n_chunks(), "store": settings.store_backend,
+                    "passages_read": settings.rerank_top_k,
                     "llm": f"{settings.llm_backend}:{settings.llm_model or 'default'}"}}
     print("Retrieval ablation ..."); res["retrieval"] = retrieval_eval(retriever)
     print("Guardrails ...");        res["guardrails"] = guardrail_eval()
@@ -455,7 +508,16 @@ def main() -> None:
         print("End-to-end ...");      res["end_to_end"] = end_to_end_eval(pipeline)
         if not args.no_judge:
             from eval.judge import Judge
-            print("Answer quality ..."); res["answers"] = answer_eval(pipeline, Judge())
+            judge = Judge()
+            print("Answer quality ..."); res["answers"] = answer_eval(pipeline, judge)
+    if args.held_out:
+        print("Held-out questions ...")
+        ho = EVAL["held_out"]
+        res["held_out"] = {"retrieval": retrieval_eval(retriever, ("hybrid_rerank",), ho["in_corpus"])}
+        if not args.retrieval_only:
+            res["held_out"]["end_to_end"] = end_to_end_eval(pipeline, ho["in_corpus"], ho["out_of_corpus"])
+            if not args.no_judge:
+                res["held_out"]["answers"] = answer_eval(pipeline, judge, ho["in_corpus"], "answers_held_out.jsonl")
     print("Access control ...")
     if args.retrieval_only:
         import src.rag.pipeline as pm

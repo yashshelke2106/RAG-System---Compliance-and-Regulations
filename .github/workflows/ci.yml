@@ -101,6 +101,7 @@ jobs:
           key: models-${{ hashFiles('src/rag/config.py', 'requirements.txt') }}
           restore-keys: models-
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -r requirements-dev.txt
+      - run: python -m scripts.label_gold --check      # do the eval's page labels still fit the documents?
       - run: python -m src.rag.cli ingest        # local: builds FAISS + BM25; postgres: migrate + sync
       - run: python -m eval.evaluate --retrieval-only
       - run: cat eval/results/latest.md
@@ -118,7 +119,7 @@ jobs:
           cat eval/results/latest.md
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: "eval-results-${{ matrix.store }}", path: "eval/results/latest.*\neval/results/answers.jsonl"}
+        with: {name: "eval-results-${{ matrix.store }}", path: "eval/results/latest.*\neval/results/answers*.jsonl"}
 
   docker:
     runs-on: ubuntu-latest

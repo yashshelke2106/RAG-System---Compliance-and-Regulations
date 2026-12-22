@@ -519,7 +519,10 @@
       "facts": [
         "The threshold is more than $10,000"
       ],
-      "source": "us"
+      "source": "us",
+      "evidence": [
+        "more than $10,000"
+      ]
     },
     {
       "id": "kyc-02",
@@ -549,7 +552,10 @@
       "facts": [
         "The deadline is 30 calendar days from initial detection"
       ],
-      "source": "us"
+      "source": "us",
+      "evidence": [
+        "30 calendar days from the date of the initial detection"
+      ]
     },
     {
       "id": "kyc-03",
@@ -576,7 +582,10 @@
       "facts": [
         "Banks (and their staff) are protected from civil liability for reporting suspicious activity to the appropriate authorities"
       ],
-      "source": "us"
+      "source": "us",
+      "evidence": [
+        "protection from civil liability"
+      ]
     },
     {
       "id": "kyc-04",
@@ -609,7 +618,11 @@
         "Address",
         "Identification number"
       ],
-      "source": "us"
+      "source": "us",
+      "evidence": [
+        "Date of birth for individuals",
+        "Identification number"
+      ]
     },
     {
       "id": "kyc-05",
@@ -640,7 +653,11 @@
         "Up to 20 years in prison",
         "A fine of up to $500,000"
       ],
-      "source": "us"
+      "source": "us",
+      "evidence": [
+        "20 years in prison",
+        "up to $500,000"
+      ]
     },
     {
       "id": "kyc-06",
@@ -669,7 +686,10 @@
         "They can be misused to launder illicit cash",
         "Unusual activity is hard to identify because heavy cash use looks normal for such a business"
       ],
-      "source": "us"
+      "source": "us",
+      "evidence": [
+        "may be misused by money launderers"
+      ]
     },
     {
       "id": "kyc-07",
@@ -700,7 +720,11 @@
         "Block accounts and other property of specified countries, entities and individuals",
         "Prohibit or reject unlicensed transactions with them"
       ],
-      "source": "us"
+      "source": "us",
+      "evidence": [
+        "Block accounts and other property",
+        "reject unlicensed trade"
+      ]
     },
     {
       "id": "kyc-08",
@@ -732,7 +756,13 @@
         "When money laundering or terrorist financing is suspected",
         "When there are doubts about previously obtained identification data"
       ],
-      "source": "fatf"
+      "source": "fatf",
+      "evidence": [
+        "establishing business relations",
+        "carrying out occasional transactions",
+        "suspicion of money laundering or terrorist financing",
+        "doubts about the veracity"
+      ]
     },
     {
       "id": "kyc-09",
@@ -763,7 +793,13 @@
         "Establish the source of wealth and source of funds",
         "Enhanced ongoing monitoring"
       ],
-      "source": "fatf"
+      "source": "fatf",
+      "evidence": [
+        "risk-management systems",
+        "senior management approval",
+        "source of wealth",
+        "enhanced ongoing monitoring"
+      ]
     },
     {
       "id": "kyc-10",
@@ -795,7 +831,11 @@
         "Account numbers, or a unique transaction reference number",
         "The originator's address"
       ],
-      "source": "fatf"
+      "source": "fatf",
+      "evidence": [
+        "account number of the originator",
+        "address of the originator"
+      ]
     },
     {
       "id": "kyc-11",
@@ -825,7 +865,10 @@
       "facts": [
         "At least once every two years"
       ],
-      "source": "rbi"
+      "source": "rbi",
+      "evidence": [
+        "once in every two years"
+      ]
     },
     {
       "id": "kyc-12",
@@ -852,7 +895,10 @@
       "facts": [
         "It receives, stores, safeguards and retrieves KYC records in digital form"
       ],
-      "source": "rbi"
+      "source": "rbi",
+      "evidence": [
+        "receive, store, safeguard"
+      ]
     },
     {
       "id": "kyc-13",
@@ -884,7 +930,12 @@
         "NREGA job card",
         "National Population Register letter"
       ],
-      "source": "rbi"
+      "source": "rbi",
+      "evidence": [
+        "driving licence",
+        "Voter",
+        "NREGA"
+      ]
     },
     {
       "id": "kyc-14",
@@ -911,6 +962,9 @@
       "reference": "60 days, instead of the usual 30 calendar days.",
       "facts": [
         "The deadline is 60 days"
+      ],
+      "evidence": [
+        "extended to 60 days"
       ]
     },
     {
@@ -939,7 +993,11 @@
       "reference": "$5,000 or more when a suspect can be identified, and $25,000 or more regardless of a potential suspect. Insider abuse is reported in any amount.",
       "facts": [
         "$5,000 or more when a suspect can be identified",
-        "$25,000 or more when there is no identified suspect"
+        "$25,000 or more whether or not a suspect is known"
+      ],
+      "evidence": [
+        "$5,000 or more when a suspect",
+        "$25,000 or more regardless"
       ]
     },
     {
@@ -967,6 +1025,9 @@
       "reference": "No. No bank or its staff may notify any person involved in the transaction that it has been reported. SARs are confidential.",
       "facts": [
         "No, the bank may not notify the person that a SAR was filed"
+      ],
+      "evidence": [
+        "may notify any person involved"
       ]
     },
     {
@@ -994,6 +1055,9 @@
       "reference": "Five years from the date of filing, together with the supporting documentation.",
       "facts": [
         "Five years from the date of filing"
+      ],
+      "evidence": [
+        "five years from the date of filing the SAR"
       ]
     },
     {
@@ -1022,6 +1086,10 @@
       "facts": [
         "Filed within 15 calendar days after the transaction",
         "Copies kept for five years"
+      ],
+      "evidence": [
+        "within 15 calendar days",
+        "five years from the date of the report"
       ]
     },
     {
@@ -1050,6 +1118,9 @@
       "facts": [
         "Yes, they are treated as a single transaction and are reportable",
         "This applies when the bank knows they are by or on behalf of the same person"
+      ],
+      "evidence": [
+        "treated as a single transaction"
       ]
     },
     {
@@ -1077,6 +1148,9 @@
       "reference": "Within 10 business days of the blocking. Blocked assets are also reported annually by September 30.",
       "facts": [
         "Within 10 business days"
+      ],
+      "evidence": [
+        "within 10 business days"
       ]
     },
     {
@@ -1106,6 +1180,10 @@
       "facts": [
         "No, it is prohibited",
         "There is an exception for a shell bank that is a regulated affiliate"
+      ],
+      "evidence": [
+        "on behalf of, a foreign shell bank",
+        "regulated affiliate"
       ]
     },
     {
@@ -1133,6 +1211,9 @@
       "reference": "At least annually; it must also verify at least annually that management monitors those accounts for suspicious transactions.",
       "facts": [
         "At least annually"
+      ],
+      "evidence": [
+        "at least annually"
       ]
     },
     {
@@ -1160,6 +1241,9 @@
       "reference": "Guidance permits filing after a 90-day review, with a deadline of 120 calendar days after the previous related SAR.",
       "facts": [
         "The deadline is 120 calendar days after the previous related SAR filing"
+      ],
+      "evidence": [
+        "120 calendar days"
       ]
     },
     {
@@ -1187,6 +1271,9 @@
       "reference": "At least five years after the business relationship ends, or after the date of an occasional transaction.",
       "facts": [
         "At least five years after the business relationship ends"
+      ],
+      "evidence": [
+        "at least five years after the business relationship is ended"
       ]
     },
     {
@@ -1215,6 +1302,10 @@
       "facts": [
         "Not open the account, start the relationship or perform the transaction, or terminate the relationship",
         "Consider making a suspicious transaction report"
+      ],
+      "evidence": [
+        "not to open the account",
+        "consider making a suspicious transactions report"
       ]
     },
     {
@@ -1242,6 +1333,9 @@
       "reference": "No. Financial institutions should be prohibited from keeping anonymous accounts or accounts in obviously fictitious names.",
       "facts": [
         "No, anonymous accounts should be prohibited"
+      ],
+      "evidence": [
+        "prohibited from keeping anonymous accounts"
       ]
     },
     {
@@ -1269,6 +1363,9 @@
       "reference": "USD/EUR 1,000.",
       "facts": [
         "USD/EUR 1,000"
+      ],
+      "evidence": [
+        "no higher than USD/EUR 1 000"
       ]
     },
     {
@@ -1304,6 +1401,11 @@
         "US rules prohibit it",
         "FATF says it should be prohibited",
         "RBI prohibits it"
+      ],
+      "evidence": [
+        "foreign shell bank",
+        "correspondent banking relationship with shell banks",
+        "correspondent relationship with a shell bank"
       ]
     },
     {
@@ -1331,6 +1433,9 @@
       "reference": "Before the launch or use of the new product, practice or technology.",
       "facts": [
         "Before the product is launched"
+      ],
+      "evidence": [
+        "prior to the launch"
       ]
     },
     {
@@ -1360,6 +1465,10 @@
       "facts": [
         "Every eight years for medium-risk customers",
         "Every 10 years for low-risk customers"
+      ],
+      "evidence": [
+        "every eight years",
+        "every 10 years"
       ]
     },
     {
@@ -1387,6 +1496,9 @@
       "reference": "More than 10 percent of the shares, capital or profits. Control through other means also counts.",
       "facts": [
         "More than 10 percent"
+      ],
+      "evidence": [
+        "more than 10 percent of the shares"
       ]
     },
     {
@@ -1414,6 +1526,9 @@
       "reference": "More than 15 percent of its property, capital or profits.",
       "facts": [
         "More than 15 percent"
+      ],
+      "evidence": [
+        "more than 15 percent"
       ]
     },
     {
@@ -1444,6 +1559,11 @@
         "Total credits in a financial year up to Rs 1 lakh",
         "Withdrawals and transfers up to Rs 10,000 a month",
         "Balance up to Rs 50,000"
+      ],
+      "evidence": [
+        "exceed Rupees One Lakh",
+        "does not exceed ₹10,000",
+        "does not exceed ₹50,000"
       ]
     },
     {
@@ -1472,6 +1592,11 @@
         "Total balance up to Rs 1 lakh",
         "Total credits in a financial year up to Rs 2 lakh",
         "No more than one year without full identification"
+      ],
+      "evidence": [
+        "Rupees One Lakh",
+        "Rupees Two Lakh",
+        "more than one year"
       ]
     },
     {
@@ -1500,6 +1625,9 @@
       "facts": [
         "No, it must not pursue the due diligence process",
         "It files an STR with FIU-IND instead"
+      ],
+      "evidence": [
+        "shall not pursue the CDD process"
       ]
     },
     {
@@ -1528,6 +1656,10 @@
       "facts": [
         "At least three advance intimations before the due date",
         "At least three reminders after the due date"
+      ],
+      "evidence": [
+        "at least three advance intimations",
+        "at least three reminders"
       ]
     },
     {
@@ -1554,6 +1686,9 @@
       "reference": "Within 10 days of the start of the account-based relationship.",
       "facts": [
         "Within 10 days"
+      ],
+      "evidence": [
+        "within 10 days of commencement"
       ]
     },
     {
@@ -1583,6 +1718,10 @@
       "facts": [
         "The customer has seven calendar days to explain",
         "The bank decides within seven calendar days of receiving the explanation"
+      ],
+      "evidence": [
+        "within seven calendar days",
+        "not later than seven calendar days"
       ]
     },
     {
@@ -1611,6 +1750,9 @@
       "facts": [
         "Within one year of the update falling due",
         "Or until June 30, 2026, whichever is later"
+      ],
+      "evidence": [
+        "June 30, 2026"
       ]
     },
     {
@@ -1638,6 +1780,9 @@
       "reference": "At least once every six months.",
       "facts": [
         "At least once every six months"
+      ],
+      "evidence": [
+        "at least once in every six months"
       ]
     },
     {
@@ -1666,6 +1811,10 @@
       "facts": [
         "RBI: at least five years after the relationship ends",
         "FATF: at least five years after the relationship ends"
+      ],
+      "evidence": [
+        "at least five years after the business relationship has ended",
+        "at least five years after the business relationship is ended"
       ]
     },
     {
@@ -1693,6 +1842,9 @@
       "reference": "No. CDD is applied at the UCIC level, so no fresh identification exercise is needed.",
       "facts": [
         "No fresh due diligence is needed"
+      ],
+      "evidence": [
+        "no need for a fresh CDD"
       ]
     },
     {
@@ -1721,6 +1873,10 @@
       "facts": [
         "RBI: senior management",
         "FATF: senior management"
+      ],
+      "evidence": [
+        "approval to open an account for a PEP from the senior management",
+        "obtain senior management approval"
       ]
     },
     {
@@ -1750,6 +1906,9 @@
       "facts": [
         "Rs 50,000 or more",
         "Connected transactions are counted together"
+      ],
+      "evidence": [
+        "equal to or exceeds ₹50,000"
       ]
     }
   ],
@@ -2097,6 +2256,864 @@
         "id": "kyc-41",
         "answer": "RBI requires records to be kept for at least five years after the relationship ends [1].",
         "expect": "partial"
+      }
+    ]
+  },
+  "held_out": {
+    "_comment": "Written from randomly sampled pages before any tuning was done, and scored separately. Don't tune on these: once a change has been chosen by looking at these scores, they stop being an honest check.",
+    "in_corpus": [
+      {
+        "id": "ho-01",
+        "question": "How often should a US bank have its AML compliance program independently audited?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              29,
+              35
+            ]
+          }
+        ],
+        "source": "us",
+        "reference": "Generally every 12 to 18 months, in line with the bank's risk profile.",
+        "facts": [
+          "Generally every 12 to 18 months"
+        ],
+        "evidence": [
+          "12 to 18 months"
+        ]
+      },
+      {
+        "id": "ho-02",
+        "question": "Who is ultimately responsible for a US bank's anti-money-laundering controls?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              34
+            ]
+          }
+        ],
+        "source": "us",
+        "reference": "The board of directors, acting through senior management.",
+        "facts": [
+          "The board of directors"
+        ],
+        "evidence": [
+          "acting through senior management"
+        ]
+      },
+      {
+        "id": "ho-03",
+        "question": "Someone carries more than $10,000 in cash across the US border. What has to be filed, and when?",
+        "type": "multi_fact",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              144
+            ]
+          }
+        ],
+        "source": "us",
+        "reference": "A Report of International Transportation of Currency or Monetary Instruments (CMIR), at the time of entry into or departure from the United States.",
+        "facts": [
+          "A CMIR (Report of International Transportation of Currency or Monetary Instruments)",
+          "At the time of entry into or departure from the United States"
+        ],
+        "evidence": [
+          "at the time of entry into or departure"
+        ]
+      },
+      {
+        "id": "ho-04",
+        "question": "I received over $10,000 in cash shipped to me in the US from abroad. How long do I have to report it?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              144
+            ]
+          }
+        ],
+        "source": "us",
+        "reference": "15 days from receipt, unless a report has already been filed.",
+        "facts": [
+          "Within 15 days of receipt"
+        ],
+        "evidence": [
+          "within 15 days of receipt"
+        ]
+      },
+      {
+        "id": "ho-05",
+        "question": "Is splitting a large cash deposit across several banks on different days still illegal in the US?",
+        "type": "conditional",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              355
+            ]
+          }
+        ],
+        "source": "us",
+        "reference": "Yes. It is structuring if the purpose is to evade the reporting requirement, even if no transaction exceeds $10,000 at any one bank on any one day.",
+        "facts": [
+          "Yes, it is structuring if done to evade reporting",
+          "It counts even if the amounts stay at or below $10,000 at any one bank on any one day"
+        ],
+        "evidence": [
+          "need not exceed the $10,000"
+        ]
+      },
+      {
+        "id": "ho-06",
+        "question": "What should a US bank's contract with a foreign bank cover when it offers payable through accounts?",
+        "type": "multi_fact",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              200
+            ]
+          }
+        ],
+        "source": "us",
+        "reference": "Roles and responsibilities, limits on transaction types and amounts, restrictions on types of subaccountholders, prohibitions or restrictions on multi-tier subaccountholders, and access to the foreign institution's internal documents and audits.",
+        "facts": [
+          "Roles and responsibilities of each party",
+          "Limits or restrictions on transaction types and amounts",
+          "Restrictions on types of subaccountholders",
+          "Access to the foreign institution's internal documents and audits"
+        ],
+        "evidence": [
+          "Roles and responsibilities of each party",
+          "Restrictions on types of subaccountholders",
+          "internal documents and audits"
+        ]
+      },
+      {
+        "id": "ho-07",
+        "question": "For outgoing international ACH payments, can the US originating bank rely on the foreign receiving bank's sanctions screening?",
+        "type": "prohibition",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              154
+            ]
+          }
+        ],
+        "source": "us",
+        "reference": "No. The originating bank cannot rely on OFAC screening by a receiving bank outside the United States.",
+        "facts": [
+          "No, it cannot rely on it"
+        ],
+        "evidence": [
+          "cannot rely on OFAC screening"
+        ]
+      },
+      {
+        "id": "ho-08",
+        "question": "When should a new customer be checked against the OFAC lists?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              151
+            ]
+          }
+        ],
+        "source": "us",
+        "reference": "Before the account is opened, or shortly thereafter.",
+        "facts": [
+          "Before the account is opened or shortly thereafter"
+        ],
+        "evidence": [
+          "prior to being opened or shortly thereafter"
+        ]
+      },
+      {
+        "id": "ho-09",
+        "question": "For what amounts of cash must a US bank keep records when someone buys a cashier's check or money order?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              70,
+              105,
+              106,
+              108,
+              331,
+              360
+            ]
+          }
+        ],
+        "source": "us",
+        "reference": "Between $3,000 and $10,000, inclusive.",
+        "facts": [
+          "Between $3,000 and $10,000"
+        ],
+        "evidence": [
+          "$3,000"
+        ]
+      },
+      {
+        "id": "ho-10",
+        "question": "What does a 'funnel account' look like?",
+        "type": "definition",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              191
+            ]
+          }
+        ],
+        "source": "us",
+        "reference": "Cash is deposited into an account in one geographic area and withdrawn in a different region soon after.",
+        "facts": [
+          "Currency is deposited in one geographic area and withdrawn in another",
+          "Little time passes between deposit and withdrawal"
+        ],
+        "evidence": [
+          "little time elapsing between deposit and withdrawal"
+        ]
+      },
+      {
+        "id": "ho-11",
+        "question": "Is every politically exposed person high risk under US bank guidance?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              297
+            ]
+          }
+        ],
+        "source": "us",
+        "reference": "No. Risk varies: some may be lower risk and some higher risk.",
+        "facts": [
+          "No, some may be lower risk"
+        ],
+        "evidence": [
+          "some PEPs may be lower risk"
+        ]
+      },
+      {
+        "id": "ho-12",
+        "question": "Who has to approve a US bank's customer identification program?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              52,
+              58
+            ]
+          }
+        ],
+        "source": "us",
+        "reference": "The board of directors.",
+        "facts": [
+          "The board of directors"
+        ],
+        "evidence": [
+          "board of directors"
+        ]
+      },
+      {
+        "id": "ho-13",
+        "question": "What are the five parts of an effective suspicious activity monitoring system at a US bank?",
+        "type": "multi_fact",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              67,
+              401
+            ]
+          }
+        ],
+        "source": "us",
+        "reference": "Identification or alert of unusual activity, managing alerts, SAR decision making, SAR completion and filing, and monitoring and SAR filing on continuing activity.",
+        "facts": [
+          "Identification or alert of unusual activity",
+          "Managing alerts",
+          "SAR decision making",
+          "SAR completion and filing",
+          "Monitoring and SAR filing on continuing activity"
+        ],
+        "evidence": [
+          "Managing alerts",
+          "SAR decision making"
+        ]
+      },
+      {
+        "id": "ho-14",
+        "question": "Can countries let companies issue new bearer shares under the FATF standards?",
+        "type": "prohibition",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              465,
+              542
+            ]
+          }
+        ],
+        "source": "fatf",
+        "reference": "No. Countries should not permit legal persons to issue new bearer shares or bearer share warrants.",
+        "facts": [
+          "No, countries should not permit new bearer shares"
+        ],
+        "evidence": [
+          "bearer shares"
+        ]
+      },
+      {
+        "id": "ho-15",
+        "question": "For legal assistance between countries under FATF, does the offence need the same name or category in both?",
+        "type": "conditional",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              471
+            ]
+          }
+        ],
+        "source": "fatf",
+        "reference": "No. It is enough that both countries criminalise the conduct underlying the offence.",
+        "facts": [
+          "No",
+          "It is enough that both countries criminalise the underlying conduct"
+        ],
+        "evidence": [
+          "both countries criminalise the conduct"
+        ]
+      },
+      {
+        "id": "ho-16",
+        "question": "Does someone have to be convicted of the original crime before money can be treated as criminal proceeds under FATF?",
+        "type": "prohibition",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              481
+            ]
+          }
+        ],
+        "source": "fatf",
+        "reference": "No, a conviction for the predicate offence should not be necessary.",
+        "facts": [
+          "No conviction for the predicate offence is needed"
+        ],
+        "evidence": [
+          "convicted of a predicate offence"
+        ]
+      },
+      {
+        "id": "ho-17",
+        "question": "If a country uses the threshold approach, which offences should count as predicate offences for money laundering under FATF?",
+        "type": "conditional",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              481
+            ]
+          }
+        ],
+        "source": "fatf",
+        "reference": "At a minimum, serious offences under national law, or offences with a maximum penalty of more than one year's imprisonment, or, where the system uses minimum thresholds, a minimum penalty of more than six months.",
+        "facts": [
+          "Offences with a maximum penalty of more than one year's imprisonment",
+          "Or a minimum penalty of more than six months where the country uses minimum thresholds"
+        ],
+        "evidence": [
+          "more than one year",
+          "more than six months"
+        ]
+      },
+      {
+        "id": "ho-18",
+        "question": "What must banks tell the authorities after freezing assets under UN terrorism sanctions, according to FATF?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              493,
+              499
+            ]
+          }
+        ],
+        "source": "fatf",
+        "reference": "Any assets frozen or actions taken to comply, including attempted transactions.",
+        "facts": [
+          "Assets frozen or actions taken to comply",
+          "Including attempted transactions"
+        ],
+        "evidence": [
+          "including attempted transactions"
+        ]
+      },
+      {
+        "id": "ho-19",
+        "question": "How should a supervisor decide how often to inspect a bank's AML controls under FATF?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              549
+            ]
+          }
+        ],
+        "source": "fatf",
+        "reference": "Based on the money laundering and terrorist financing risks: the institution's risk profile, its controls and the risks in the country.",
+        "facts": [
+          "Based on money laundering and terrorist financing risk"
+        ],
+        "evidence": [
+          "frequency and intensity"
+        ]
+      },
+      {
+        "id": "ho-20",
+        "question": "Can authorities freeze criminal property without warning the owner first, according to FATF?",
+        "type": "conditional",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              483
+            ]
+          }
+        ],
+        "source": "fatf",
+        "reference": "Yes. The initial application to freeze or seize can be made ex parte or without prior notice.",
+        "facts": [
+          "Yes, the initial application can be made without prior notice"
+        ],
+        "evidence": [
+          "without prior notice"
+        ]
+      },
+      {
+        "id": "ho-21",
+        "question": "What should a bank look into when it sees a big, unusual transaction with no obvious reason, under FATF?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              515
+            ]
+          }
+        ],
+        "source": "fatf",
+        "reference": "The background and purpose of the transaction, as far as reasonably possible.",
+        "facts": [
+          "The background and purpose of the transaction"
+        ],
+        "evidence": [
+          "background and purpose of all complex"
+        ]
+      },
+      {
+        "id": "ho-22",
+        "question": "Can someone outside India complete a bank's video KYC?",
+        "type": "prohibition",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              626
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "No. The system must be able to prevent connections from IP addresses outside India.",
+        "facts": [
+          "No, connections from IP addresses outside India must be prevented"
+        ],
+        "evidence": [
+          "IP addresses outside India"
+        ]
+      },
+      {
+        "id": "ho-23",
+        "question": "How old can the Aadhaar XML file or QR code be when it's used for video KYC?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              628
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "Not older than three working days from the date of the video process.",
+        "facts": [
+          "Not older than three working days"
+        ],
+        "evidence": [
+          "not older than three working days"
+        ]
+      },
+      {
+        "id": "ho-24",
+        "question": "Where do Indian banks have to store video KYC recordings?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              629,
+              626
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "In systems located in India.",
+        "facts": [
+          "In systems located in India"
+        ],
+        "evidence": [
+          "systems located in India"
+        ]
+      },
+      {
+        "id": "ho-25",
+        "question": "Can an account opened through video KYC be used straight away in India?",
+        "type": "conditional",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              629
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "No. It becomes operational only after concurrent audit.",
+        "facts": [
+          "Only after a concurrent audit"
+        ],
+        "evidence": [
+          "operational only after"
+        ]
+      },
+      {
+        "id": "ho-26",
+        "question": "Is an Aadhaar number compulsory for KYC at an Indian bank?",
+        "type": "conditional",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              622
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "No. It is not mandatory, except for customers who want a benefit or subsidy under a scheme notified under section 7 of the Aadhaar Act.",
+        "facts": [
+          "No, it is not mandatory",
+          "It is needed to receive benefits or subsidies under notified schemes"
+        ],
+        "evidence": [
+          "not mandatory for purposes of KYC"
+        ]
+      },
+      {
+        "id": "ho-27",
+        "question": "The customer has no mobile phone. Can the bank send the digital KYC OTP to a relative's number in India?",
+        "type": "conditional",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              623
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "Yes, if the customer has no mobile number of their own, and the bank must mention it clearly in the Customer Application Form.",
+        "facts": [
+          "Yes, a family member's or known person's number may be used",
+          "It must be clearly mentioned in the Customer Application Form"
+        ],
+        "evidence": [
+          "mobile number of their family"
+        ]
+      },
+      {
+        "id": "ho-28",
+        "question": "How long does an Indian bank have to verify a new address that a customer declared during a KYC update?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              637
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "Two months.",
+        "facts": [
+          "Within two months"
+        ],
+        "evidence": [
+          "within two months"
+        ]
+      },
+      {
+        "id": "ho-29",
+        "question": "Can an Indian bank restrict an account just because it filed a suspicious transaction report on it?",
+        "type": "prohibition",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              649
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "No, it shall not restrict operations in the account merely on the basis of the STR.",
+        "facts": [
+          "No, not merely because of the STR"
+        ],
+        "evidence": [
+          "merely on the basis of the STR"
+        ]
+      },
+      {
+        "id": "ho-30",
+        "question": "How often must Indian banks check the UN sanctions list for North Korea?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              652
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "Every day.",
+        "facts": [
+          "Every day"
+        ],
+        "evidence": [
+          "verify every day"
+        ]
+      },
+      {
+        "id": "ho-31",
+        "question": "If my KYC is already in the central registry, can an Indian bank ask me for the same documents again?",
+        "type": "conditional",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              656
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "No, unless my information has changed, the record is incomplete or below current norms, the documents' validity has lapsed, or the bank needs to verify identity or address, do enhanced due diligence or build a risk profile.",
+        "facts": [
+          "No, not in general",
+          "There are exceptions, such as changed information, an incomplete record or lapsed documents"
+        ],
+        "evidence": [
+          "shall not require a customer to submit the same"
+        ]
+      },
+      {
+        "id": "ho-32",
+        "question": "What happens to a debit hold in India if the police give no instruction within a month?",
+        "type": "conditional",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              659
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "If no direction arrives within 30 calendar days of the referral, the bank removes the hold on the 31st day, provided it is satisfied with its enhanced due diligence; otherwise the hold continues.",
+        "facts": [
+          "The bank removes the hold on the 31st day, after 30 calendar days without a direction",
+          "Only if it is satisfied with its enhanced due diligence"
+        ],
+        "evidence": [
+          "remove the debit hold on the 31st day"
+        ]
+      },
+      {
+        "id": "ho-33",
+        "question": "How fast must an Indian bank resolve a complaint about a debit hold?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              660
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "Within 30 calendar days.",
+        "facts": [
+          "Within 30 calendar days"
+        ],
+        "evidence": [
+          "resolved within 30 calendar days"
+        ]
+      },
+      {
+        "id": "ho-34",
+        "question": "How long must an Indian intermediary bank keep wire transfer details that couldn't travel with the domestic payment?",
+        "type": "direct",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              664
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "At least five years.",
+        "facts": [
+          "At least five years"
+        ],
+        "evidence": [
+          "keep a record, for at least five years"
+        ]
+      },
+      {
+        "id": "ho-35",
+        "question": "Does an Indian bank have to identify the beneficial owners of a company listed on a stock exchange?",
+        "type": "prohibition",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              634,
+              635
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "No, that is not necessary for an entity listed on a stock exchange in India or its subsidiary.",
+        "facts": [
+          "No, it is not necessary"
+        ],
+        "evidence": [
+          "not necessary to identify and verify the identity of any shareholder"
+        ]
+      },
+      {
+        "id": "ho-36",
+        "question": "Can an Indian bank pay an account payee cheque into someone else's account?",
+        "type": "conditional",
+        "doc": "KYC-AML-Compendium.pdf",
+        "gold": [
+          {
+            "doc": "KYC-AML-Compendium.pdf",
+            "pages": [
+              660
+            ]
+          }
+        ],
+        "source": "rbi",
+        "reference": "No, only to the payee's account, except cheques up to Rs 50,000 for co-operative credit society customers whose constituents are the payees.",
+        "facts": [
+          "No, only for the payee",
+          "There is an exception for co-operative credit societies, up to Rs 50,000"
+        ],
+        "evidence": [
+          "other than the payee constituent"
+        ]
+      }
+    ],
+    "out_of_corpus": [
+      {
+        "id": "ho-ooc-01",
+        "question": "What documents does SEBI require to open a demat account?",
+        "type": "hard_near_miss"
+      },
+      {
+        "id": "ho-ooc-02",
+        "question": "What is the RBI's current repo rate?",
+        "type": "hard_near_miss"
+      },
+      {
+        "id": "ho-ooc-03",
+        "question": "What is the penalty in India for issuing a cheque that bounces?",
+        "type": "hard_near_miss"
+      },
+      {
+        "id": "ho-ooc-04",
+        "question": "What is the minimum age to open a bank account on your own in India?",
+        "type": "hard_near_miss"
+      },
+      {
+        "id": "ho-ooc-05",
+        "question": "How many days does a company have to answer a GDPR data access request?",
+        "type": "hard_near_miss"
       }
     ]
   }

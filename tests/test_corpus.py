@@ -90,7 +90,8 @@ def test_partial_corpus_drops_and_reports_its_questions(tmp_path, monkeypatch):
     m.write_text(json.dumps({"KYC-AML-Compendium.pdf": {"pages": 594, "missing": ["rbi"]}}))
     dropped = ev.drop_questions_without_source(m)
     left = ev.EVAL["in_corpus"]
-    assert {"kyc-11", "kyc-28", "kyc-44"} <= set(dropped) and len(dropped) + len(left) == 68
+    assert {"kyc-11", "kyc-28", "kyc-44"} <= set(dropped) and len([d for d in dropped if d[:2] != "ho"]) + len(left) == 68
+    assert "ho-25" in dropped and not any(i["source"] == "rbi" for i in ev.EVAL["held_out"]["in_corpus"])
     assert not any(i.get("source") == "rbi" for i in left)
     assert all(c["id"] in {i["id"] for i in left} for c in ev.EVAL["judge_calibration"]["cases"])
     m.write_text(json.dumps({"KYC-AML-Compendium.pdf": {"pages": 697, "missing": []}}))
