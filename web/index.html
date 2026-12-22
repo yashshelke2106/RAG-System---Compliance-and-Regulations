@@ -32,7 +32,7 @@ document.getElementById('go').onclick=async()=>{
   const cites=d.citations.map(c=>`<li><b>${esc(c.marker)} ${esc(c.source)}</b><br><span class="muted">${esc(c.snippet)}</span></li>`).join('');
   const l=d.latency_ms,u=d.usage;
   out.innerHTML=`<div class="card">${badge}<span class="muted">retrieval score ${d.top_score.toFixed(3)}</span>
-   <p>${esc(d.answer)}</p>${cites?'<ol style="padding-left:18px">'+cites+'</ol>':''}
+   <p>${esc(d.answer)}</p>${cites?'<ul style="list-style:none;padding:0">'+cites+'</ul>':''}
    <p class="muted">${esc(d.request_id)} · ${Math.round(l.total)} ms total · tokens ${u.input_tokens}/${u.output_tokens} · cost ${u.cost_usd===null?'n/a':'$'+u.cost_usd}</p></div>`;
 };
 document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('go').click()});

@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-176%20passing-2ecc9b)
+![Tests](https://img.shields.io/badge/tests-178%20passing-2ecc9b)
 
 ---
 
@@ -171,7 +171,7 @@ pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements-dev.txt
 python -m scripts.download_corpus                 # the 3 PDFs -> data/raw (git-ignored)
 python -m src.rag.cli build                       # FAISS + BM25 files (STORE_BACKEND=local)
-uvicorn src.rag.api:app --reload
+uvicorn src.rag.api:app                           # loads the models first, then open http://localhost:8000
 ```
 
 ### Using OpenAI or Anthropic
@@ -244,7 +244,7 @@ Results from the latest run are in [Results](#results). `scripts/label_gold.py` 
 ## Tests
 
 ```bash
-pytest -q                                                    # 166 unit tests, no models, no services
+pytest -q                                                    # 168 unit tests, no models, no services
 TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 10 Postgres + pgvector tests
 ```
 
@@ -316,7 +316,7 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
 ├── eval/                      # eval_set.json, metrics.py, evaluate.py, judge.py, gate.py, thresholds.json
 ├── web/index.html             # dashboard
-└── tests/                     # 166 unit + 10 Postgres integration tests; fixtures/sample_pdfs
+└── tests/                     # 168 unit + 10 Postgres integration tests; fixtures/sample_pdfs
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.

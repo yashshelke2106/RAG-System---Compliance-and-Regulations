@@ -120,9 +120,13 @@ async def lifespan(_app: FastAPI):
         if settings.is_prod:
             raise RuntimeError("Refusing to start in prod with invalid config: " + "; ".join(problems))
     try:
-        get_pipeline()
+        t = time.perf_counter()
+        get_pipeline().retriever.warm_up()
+        log.info("models loaded in %.1f s", time.perf_counter() - t)
     except HTTPException as e:
         log.warning("pipeline not ready at startup: %s", e.detail)
+    except Exception:  # noqa: BLE001
+        log.exception("could not load the models at startup; the first question will try again")
     yield
     if settings.store_backend == "postgres":
         from .db import close_pool

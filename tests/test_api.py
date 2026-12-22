@@ -112,3 +112,17 @@ def test_unauditable_answer_is_not_released(client, monkeypatch):
     api.app.dependency_overrides[api.get_pipeline] = lambda: RAGPipeline(FakeRetriever(chunks=(AML,)), Down())
     r = _q(client, {"X-API-Key": "demo-aml-key"})
     assert r.status_code == 503 and "Answer text" not in r.text
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_models_load_at_startup_not_on_the_first_question(logger, monkeypatch, fails):
+    calls = []
+
+    class Retriever(FakeRetriever):
+        def warm_up(self):
+            calls.append(1)
+            if fails:
+                raise OSError("model download failed")
+    monkeypatch.setitem(api._state, "pipeline", RAGPipeline(Retriever(), logger))
+    with TestClient(api.app) as c:              # runs the start-up code
+        assert calls == [1] and c.get("/health").status_code == 200
