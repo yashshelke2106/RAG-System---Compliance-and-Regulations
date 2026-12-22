@@ -274,7 +274,7 @@ function draw(turn) {
   if (state === "queued") parts.push(el("p", { className: "waiting" }, "Waiting for the question before it."));
   if (state === "asking") parts.push(el("p", { className: "waiting" }, "Searching the documents, then writing the answer ", el("span", { className: "clock" })));
   if (state === "failed") {
-    parts.push(el("p", { className: "failed" }, turn.problem),
+    parts.push(el("p", { className: "problem" }, turn.problem),
       el("button", { type: "button", onclick: () => retry(turn) }, "Ask again"));
   }
   if (reply?.guardrails.includes("pii") && reply.question !== turn.question) {
@@ -282,7 +282,7 @@ function draw(turn) {
   }
   if (state === "refused") {
     const [what, why, then] = REFUSALS[reply.refusal_reason] || ["This wasn't answered.", reply.answer, ""];
-    parts.push(el("div", { className: "refused" }, el("p", {}, el("strong", {}, what)), el("p", {}, `${why} ${then}`)), details(reply));
+    parts.push(el("div", { className: "refusal" }, el("p", {}, el("strong", {}, what)), el("p", {}, `${why} ${then}`)), details(reply));
   }
   if (state === "answered") {
     parts.push(el("div", { className: "answer" }, ...answerText(turn)), doubt(reply), sourceList(turn), details(reply));

@@ -82,13 +82,17 @@ header { container: header / inline-size; }
 .who { display: flex; align-items: center; gap: 10px; }
 .who label { color: var(--soft); }
 .who select { padding: 5px 8px; border: 1.5px solid var(--line); background: var(--page); font-weight: 500; }
-@container header (max-width: 500px) {               /* the list itself says "Viewing as" when it opens */
-  .who label { position: absolute; clip-path: inset(50%); }
-}
-@container header (max-width: 360px) { .who { gap: 8px; } .who select { width: 7.8em; } }
 #own { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 10px; }
 #own input { padding: 7px 10px; border: 1.5px solid var(--ink); background: var(--page); }
 #own p { flex-basis: 100%; text-align: right; color: var(--soft); font-size: 0.94rem; }
+@container header (max-width: 500px) {               /* the list itself says "Viewing as" when it opens */
+  .who label { position: absolute; clip-path: inset(50%); }
+  #own { justify-content: flex-start; }
+  #own label { flex-basis: 100%; }
+  #own input { flex: 1; min-width: 0; }
+  #own p { text-align: left; }
+}
+@container header (max-width: 360px) { .who { gap: 8px; } .who select { width: 7.8em; } }
 
 h1 {
   margin: clamp(20px, 5vh, 56px) 0 clamp(20px, 3.4vh, 36px);
@@ -172,9 +176,9 @@ details dl div { display: grid; grid-template-columns: 12em 1fr; padding: 4px 0;
 dt { color: var(--soft); }
 dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
-.refused { max-width: 62ch; margin-top: 14px; font-size: 1.12rem; }
-.refused strong { font-weight: 640; }
-.failed { margin: 12px 0; color: var(--wrong); }
+.refusal { max-width: 62ch; margin-top: 14px; font-size: 1.12rem; }
+.refusal strong { font-weight: 640; }
+.problem { margin: 12px 0; color: var(--wrong); }
 .waiting { margin-top: 12px; color: var(--soft); }
 .asking .waiting::after {
   content: "";
@@ -267,6 +271,10 @@ dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 @media (pointer: coarse) {
   .mark { min-width: 28px; line-height: 26px; }
   .example { padding: 10px 0; }
+}
+@media (forced-colors: active) {                                  /* high contrast removes the yellow */
+  .said.on { text-decoration: underline 3px; }
+  .marks, .marks i { forced-color-adjust: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition: none !important; }
