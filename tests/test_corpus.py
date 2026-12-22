@@ -95,3 +95,13 @@ def test_partial_corpus_drops_and_reports_its_questions(tmp_path, monkeypatch):
     assert all(c["id"] in {i["id"] for i in left} for c in ev.EVAL["judge_calibration"]["cases"])
     m.write_text(json.dumps({"KYC-AML-Compendium.pdf": {"pages": 697, "missing": []}}))
     assert ev.drop_questions_without_source(m) == []
+
+
+def test_every_source_except_rbi_is_pinned_to_one_edition():
+    for name, spec in dc.SOURCES.items():
+        for part in spec.get("parts", [spec]):
+            assert "pages" in part or "sha256" in part, name
+    labels = json.loads((ROOT / "eval" / "eval_set.json").read_text(encoding="utf-8"))["in_corpus"]
+    for i in labels:
+        limit = dc.SOURCES[i["doc"]].get("pages", 697)
+        assert all(p <= limit for g in i["gold"] for p in g["pages"]), i["id"]

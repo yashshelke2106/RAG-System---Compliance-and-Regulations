@@ -14,8 +14,8 @@ Documents (all free to download from their official sources; licences below):
 Writes data/raw/MANIFEST.json (source URL, sha256, pages) so runs are reproducible.
 Each document lists several URLs; the first that returns a valid PDF wins.
 
-The compendium's parts are pinned to an exact page count, because the eval's gold labels
-are page numbers in the merged file. RBI overwrites its PDF at the same URL whenever it
+The books and the compendium's parts are pinned to an exact page count, because the eval's gold labels
+are page numbers. RBI overwrites its PDF at the same URL whenever it
 amends the Directions, so that part is pinned by sha256 too: a new edition is still
 downloaded, but flagged so the affected gold labels get reviewed.
 """
@@ -60,35 +60,21 @@ def _get(url: str, timeout: int = 180, tries: int = 4) -> bytes:
     raise RuntimeError("unreachable")
 
 
-def _udl_release_urls() -> list[str]:
-    """Latest Understanding Deep Learning PDF from the author's GitHub releases."""
-    try:
-        data = json.loads(_get("https://api.github.com/repos/udlbook/udlbook/releases?per_page=10", 30))
-    except Exception as e:  # noqa: BLE001
-        print(f"  (GitHub API lookup failed: {e})")
-        return []
-    urls = []
-    for rel in data:
-        for a in rel.get("assets", []):
-            name = a.get("name", "")
-            if name.lower().endswith(".pdf") and "understandingdeeplearning" in name.lower().replace("_", ""):
-                urls.append(a["browser_download_url"])
-    return urls
-
-
 SOURCES: dict[str, dict] = {
     "Understanding-Deep-Learning.pdf": {
-        "urls": lambda: _udl_release_urls() + [
-            "https://theory2.sinp.msu.ru/lib/exe/fetch.php/ml4gamma/wdocs/understandingdeeplearning_08_28_24_c.pdf",
+        # A fixed release, not "latest": the gold labels are page numbers in this edition.
+        "urls": [
+            "https://github.com/udlbook/udlbook/releases/download/v5.0.3/UnderstandingDeepLearning_02_09_26_C.pdf",
+            "https://web.archive.org/web/2026id_/https://github.com/udlbook/udlbook/releases/download/v5.0.3/UnderstandingDeepLearning_02_09_26_C.pdf",
         ],
-        "licence": "CC BY-NC-ND 4.0", "min_pages": 400,
+        "licence": "CC BY-NC-ND 4.0", "pages": 541,
     },
     "Algorithms-Erickson.pdf": {
-        "urls": lambda: [
+        "urls": [
             "https://jeffe.cs.illinois.edu/teaching/algorithms/book/Algorithms-JeffE.pdf",
-            "https://archive.org/download/Algorithms-Jeff-Erickson/Algorithms-JeffE.pdf",
+            "https://web.archive.org/web/2023id_/https://jeffe.cs.illinois.edu/teaching/algorithms/book/Algorithms-JeffE.pdf",
         ],
-        "licence": "CC BY 4.0", "min_pages": 400,
+        "licence": "CC BY 4.0", "pages": 472,
     },
     "KYC-AML-Compendium.pdf": {
         "revision": 2,      # bump when the sources change, so existing copies are replaced
@@ -211,7 +197,7 @@ def main() -> int:
                 continue
             src: object = sources
         else:
-            data, url, n = _fetch_first(spec["urls"](), spec["min_pages"])
+            data, url, n = _fetch_first(spec["urls"], 1, spec["pages"])
             if not data:
                 failed.append(name)
                 continue
