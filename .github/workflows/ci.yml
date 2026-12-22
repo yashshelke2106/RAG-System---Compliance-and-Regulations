@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       full_eval:
-        description: "Also run the end-to-end eval with an API generator"
+        description: "Also generate and grade answers with an API model (costs about $1)"
         type: boolean
         default: false
       llm_backend:
@@ -99,7 +99,7 @@ jobs:
           cat eval/results/latest.md
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: "eval-results-${{ matrix.store }}", path: eval/results/latest.*}
+        with: {name: "eval-results-${{ matrix.store }}", path: "eval/results/latest.*\neval/results/answers.jsonl"}
 
   docker:
     runs-on: ubuntu-latest

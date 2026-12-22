@@ -20,6 +20,9 @@ What it measures
   End-to-end (full pipeline): refusal P/R/F1 (in-corpus vs out-of-corpus incl.
       near-miss and adversarial), answer keyword accuracy, citation precision
       (cited section is a gold section), citation status distribution.
+  Answer quality (eval/judge.py): share of answers that state every required fact, share
+      that are wrong, faithfulness to the passages, and correct answers withheld by the
+      output checks. Per-question detail in eval/results/answers.jsonl.
   Access control: leakage rate = restricted doc retrieved or cited (must be 0).
   Latency/cost: p50/p95 per stage and total tokens/cost over the run.
 """
@@ -146,6 +149,99 @@ def end_to_end_eval(pipeline: RAGPipeline) -> dict:
         "citation_status": status,
         "per_question": per_q,
     }
+
+
+FALSE_BLOCK_REASONS = ("ungrounded_numbers", "duty_reversed", "uncited", "prompt_leak")
+
+
+def answer_eval(pipeline: RAGPipeline, judge) -> dict:
+    """Is the answer right? Grades every question that has reference facts. Also grades
+    answers an output check withheld: a withheld *correct* answer is a false block."""
+    import src.rag.pipeline as pm
+
+    items = {i["id"]: i for i in EVAL["in_corpus"] if i.get("facts")}
+    calibration = judge.calibrate(EVAL["judge_calibration"]["cases"], items)
+    real_generate, seen = pm.generate, {}
+
+    def capture(question, scored):
+        seen["passages"] = [s.chunk.text for s in scored]
+        return real_generate(question, scored)
+
+    rows = []
+    pm.generate = capture
+    try:
+        for item in items.values():
+            seen.clear()
+            a = pipeline.answer(item["question"])
+            row = {"id": item["id"], "type": item["type"], "source": item["source"], "question": item["question"],
+                   "answer": a.answer if not a.refused else None, "refused": a.refused, "reason": a.refusal_reason,
+                   "reference": item["reference"], "withheld": a.withheld_answer}
+            if not a.refused:
+                g, f = judge.grade(item, a.answer), judge.faithfulness(a.answer, seen["passages"])
+                row |= {"verdict": g["verdict"] if g else "unscored", "facts": g["facts"] if g else None,
+                        "faithfulness": f["score"] if f else None, "unsupported": f["unsupported"] if f else []}
+            else:
+                row["verdict"] = "refused"
+                if a.refusal_reason in FALSE_BLOCK_REASONS and a.withheld_answer:
+                    g = judge.grade(item, a.withheld_answer)
+                    row["withheld_verdict"] = g["verdict"] if g else "unscored"
+            rows.append(row)
+    finally:
+        pm.generate = real_generate
+    with open(OUT / "answers.jsonl", "w", encoding="utf-8") as fh:
+        fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    return {"judge": judge.model, "calibration": calibration, **summarize_answers(rows),
+            "judge_calls": judge.calls, "judge_cost_usd": None if judge.unpriced else round(judge.cost, 4)}
+
+
+def summarize_answers(rows: list[dict]) -> dict:
+    def tally(rs):
+        return {v: sum(r["verdict"] == v for r in rs) for v in ("correct", "partial", "wrong", "refused", "unscored")}
+    answered = [r for r in rows if r["verdict"] in ("correct", "partial", "wrong")]
+    scored = [r for r in rows if r["verdict"] != "unscored"]
+    faith = [r["faithfulness"] for r in rows if r.get("faithfulness") is not None]
+    ok = [float(r["verdict"] == "correct") for r in scored]
+    groups = {key: {g: tally([r for r in rows if r[key] == g]) for g in sorted({r[key] for r in rows})}
+              for key in ("type", "source")}
+    return {
+        "n": len(rows), "verdicts": tally(rows),
+        # Refusing an answerable question counts against accuracy; `wrong_rate` is the dangerous part.
+        "accuracy": round(sum(ok) / len(ok), 3) if ok else None, "accuracy_ci95": bootstrap_ci(ok),
+        "wrong_rate": round(sum(r["verdict"] == "wrong" for r in scored) / len(scored), 3) if scored else None,
+        "accuracy_when_answered": round(sum(r["verdict"] == "correct" for r in answered) / len(answered), 3)
+        if answered else None,
+        "faithfulness": round(sum(faith) / len(faith), 3) if faith else None,
+        "false_blocks": [r["id"] for r in rows if r.get("withheld_verdict") == "correct"],
+        "true_blocks": [r["id"] for r in rows if r.get("withheld_verdict") == "wrong"],
+        "wrong_answers": [{k: r[k] for k in ("id", "question", "answer", "reference")}
+                          for r in rows if r["verdict"] == "wrong"],
+        "by": groups,
+    }
+
+
+def answers_markdown(a: dict) -> list[str]:
+    c, v = a["calibration"], a["verdicts"]
+    lines = ["", "## Answer quality", "",
+             f"Judge `{a['judge']}` agreed with {round(c['agreement'] * c['n'])}/{c['n']} hand-graded answers"
+             + ("." if c["trusted"] else ". **Below 90%: do not trust the scores below.**"), "",
+             "| n | correct | partial | wrong | refused | unscored |", "|---|---|---|---|---|---|",
+             f"| {a['n']} | {v['correct']} | {v['partial']} | {v['wrong']} | {v['refused']} | {v['unscored']} |", "",
+             f"- Accuracy (fully correct, refusals count as misses): **{a['accuracy']}** "
+             f"(95% CI {a['accuracy_ci95'][0]}–{a['accuracy_ci95'][1]})",
+             f"- Wrong answers given to the user: **{a['wrong_rate']}**",
+             f"- Accuracy when it answers: {a['accuracy_when_answered']} | faithfulness to passages: {a['faithfulness']}",
+             f"- Output checks withheld {len(a['false_blocks'])} correct answers {a['false_blocks']} and "
+             f"{len(a['true_blocks'])} wrong ones {a['true_blocks']}",
+             f"- Judge: {a['judge_calls']} calls, {a['judge_cost_usd']} USD"]
+    for key, title in (("type", "Question type"), ("source", "Source")):
+        lines += ["", f"| {title} | correct | partial | wrong | refused |", "|---|---|---|---|---|"]
+        lines += [f"| {g} | {t['correct']} | {t['partial']} | {t['wrong']} | {t['refused']} |"
+                  for g, t in a["by"][key].items()]
+    if a["wrong_answers"]:
+        lines += ["", "### Wrong answers"]
+        lines += [f"- **{w['id']}** {w['question']}\n  - got: {w['answer']}\n  - expected: {w['reference']}"
+                  for w in a["wrong_answers"]]
+    return lines
 
 
 def acl_eval(pipeline: RAGPipeline) -> dict:
@@ -299,6 +395,8 @@ def to_markdown(res: dict) -> str:
               f"- In-corpus wrongly refused: {e['in_corpus_wrongly_refused']}",
               f"- Answer keyword accuracy: {e['answer_keyword_accuracy']}",
               f"- Citation precision: {e['citation_precision']} | status: {e['citation_status']}"]
+    if "answers" in res:
+        L += answers_markdown(res["answers"])
     a = res["acl"]
     L += ["", "## Access control", "", f"- Leakage rate: {a['leakage_rate']} ({a['cases']} cases, leaks: {a['leaks']})"]
     if "latency_cost" in res:
@@ -312,6 +410,7 @@ def to_markdown(res: dict) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--retrieval-only", action="store_true", help="skip generation (fast)")
+    ap.add_argument("--no-judge", action="store_true", help="skip answer grading (saves the judge's API cost)")
     ap.add_argument("--chunk-sweep", action="store_true", help="rebuild at several chunk sizes")
     ap.add_argument("--sweep-sizes", default="", help="e.g. 300:50,900:150 (size:overlap, characters)")
     args = ap.parse_args()
@@ -337,6 +436,9 @@ def main() -> None:
     pipeline = RAGPipeline(retriever=retriever, logger=logger)
     if not args.retrieval_only:
         print("End-to-end ...");      res["end_to_end"] = end_to_end_eval(pipeline)
+        if not args.no_judge:
+            from eval.judge import Judge
+            print("Answer quality ..."); res["answers"] = answer_eval(pipeline, Judge())
     print("Access control ...")
     if args.retrieval_only:
         import src.rag.pipeline as pm

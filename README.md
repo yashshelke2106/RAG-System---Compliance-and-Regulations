@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-122%20passing-2ecc9b)
+![Tests](https://img.shields.io/badge/tests-134%20passing-2ecc9b)
 
 ---
 
@@ -52,7 +52,7 @@
 
 Measured in CI with the real embedding and reranker models, on CPU. **Retrieval only: no LLM is involved in these numbers.**
 
-> **These tables are from v0.3**, on the FAISS + BM25 store and a corpus that still held RBI's 2016 KYC Direction, which RBI has since repealed. v0.4 replaces it and also scores the Postgres store; the tables will be updated from that CI run.
+> **These tables are from v0.3**, on the FAISS + BM25 store and a corpus with outdated editions of two sources (RBI's 2016 KYC Direction, since repealed, and an older FATF text). v0.4 replaces both, grows the eval set from 37 to 68 questions and 10 to 16 refusal questions, and also scores the Postgres store; the tables will be updated from that CI run.
 
 ```bash
 python -m scripts.download_corpus && python -m src.rag.cli build
@@ -123,11 +123,11 @@ At the default size: 344 sections detected, 269 of them split into several chunk
 ### Limits of these numbers
 
 - **Retrieval only.** Answer correctness, citation precision and cost with an API model haven't been measured on the full set yet. Run `python -m eval.evaluate` with `OPENAI_API_KEY` set.
-- **Small, author-written eval set.** With 37 questions, one question moves a score by 2.7 points, and questions written while reading the source tend to be easier than real user questions.
+- **Small, author-written eval set.** With 37 questions (68 from v0.4), one question moved a score by 2.7 points, and questions written while reading the source tend to be easier than real user questions.
 - **The refusal result is optimistic.** A perfect score most likely means the 10 out-of-corpus questions are easy to tell apart, not that refusal is solved.
 - **Latency** was measured on GitHub Actions CPU runners: no GPU, no load test.
-- **The FFIEC manual is the 2014 edition.** The RBI part is now the *Commercial Banks – Know Your Customer Directions, 2025*, as updated on 27 November 2026.
-- **The duty-reversal check is rule-based.** On the RBI Directions it caught 243 of 265 mechanically reversed rules, with no false alarms on 539 unmodified sentences. Verbatim text is easier than an LLM's paraphrase, so its false-alarm rate on real answers is still unmeasured.
+- **The FFIEC manual is the 2014 edition**, so US answers may be out of date. FATF is the October 2025 edition, and the RBI part is now the *Commercial Banks – Know Your Customer Directions, 2025*, as updated on 27 November 2026.
+- **The duty-reversal check is rule-based.** On the RBI Directions it caught 235 of 265 mechanically reversed rules, with no false alarms on 539 unmodified sentences. Verbatim text is easier than an LLM's paraphrase, so the full eval also reports every correct answer it withholds. It skips sentences that spell out an exception ("prohibited, except...").
 - **Conditions aren't checked.** If the source gives 30 days in one case and 60 in another, an answer that swaps them passes.
 
 ---
@@ -210,6 +210,7 @@ python -m eval.evaluate                                           # + generation
 - **Guardrails:** attack block rate on the tuned set *and* on a held-out set never used for tuning, false-positive rate on all legitimate questions, PII redaction recall, numeric-grounding accuracy
 - **Refusal:** threshold sweep for gate 1; end-to-end refusal P/R/F1 including near-miss and prompt-injection questions
 - **Citations:** precision against gold pages, and the status mix
+- **Answer quality** (`eval/judge.py`): 44 KYC/AML questions have required facts and a reference answer written from the source text, including conditional rules (30 vs 60 days), prohibitions and cross-document comparisons. An LLM judge (`JUDGE_MODEL`, a stronger model than the generator) marks each fact as stated, missing or contradicted, and code turns that into correct / partial / wrong. Also reported: faithfulness to the retrieved passages, and correct answers wrongly withheld by the output checks. The judge must first agree with 16 hand-graded answers; below 90% its scores are flagged as not trusted. Every answer is saved to `eval/results/answers.jsonl` for review.
 - **Access control:** leakage rate. CI fails on anything above 0.
 - **Latency and cost** over the run
 
@@ -220,7 +221,7 @@ Results from the latest run are in [Results](#results). `scripts/label_gold.py` 
 ## Tests
 
 ```bash
-pytest -q                                                    # 114 unit tests, no models, no services
+pytest -q                                                    # 126 unit tests, no models, no services
 TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 8 Postgres + pgvector tests
 ```
 
@@ -289,9 +290,9 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   ├── observability.py       # stage tracer, JSONL / Postgres audit log, stats
 │   ├── telemetry.py           # JSON logging, request-id context, Prometheus metrics
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
-├── eval/                      # eval_set.json, metrics.py, evaluate.py, gate.py, thresholds.json
+├── eval/                      # eval_set.json, metrics.py, evaluate.py, judge.py, gate.py, thresholds.json
 ├── web/index.html             # dashboard
-└── tests/                     # 114 unit + 8 Postgres integration tests; fixtures/sample_pdfs
+└── tests/                     # 126 unit + 8 Postgres integration tests; fixtures/sample_pdfs
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.
