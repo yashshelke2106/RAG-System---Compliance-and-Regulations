@@ -152,10 +152,12 @@ _HEDGE = re.compile(
 
 
 def is_non_answer(sentences: list[str]) -> bool:
-    """True if every sentence only says what the passages leave out. Users read such text
-    as an answer ("...it should normally verify the customer"), so it is refused instead.
-    An answer with at least one sentence that doesn't hedge is kept: saying which part of a
-    question wasn't covered is honest and useful."""
+    """True if every sentence says that the passages leave something out: "it should verify
+    the customer; the passages do not say whether it should stop". The first half reads like
+    an answer and was wrong both times this happened, so such text is refused. That also costs
+    the odd fair partial answer ("FATF and RBI forbid it; the passages contain no US rule"),
+    which a rule can't tell apart. An answer with at least one sentence that doesn't hedge is
+    kept."""
     return bool(sentences) and all(_HEDGE.search(s) for s in sentences)
 
 

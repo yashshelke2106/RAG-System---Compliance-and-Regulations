@@ -17,17 +17,25 @@ from __future__ import annotations
 import re
 
 _ADV = r"(?:\s+(?:also|only|ever|then|therefore|generally|be))?"
+_ACTOR = r"(?:bank|person|institution|director|officer|employee|agent|country|entity|individual|party|customer|one)"
 _PROHIBIT = re.compile(
     rf"\b(?:must|shall|may|can|should|could){_ADV}\s*(?:not|never)\b|\bcannot\b|\b(?:mustn|can|shouldn)['’]t\b"
     r"|\b(?:prohibit(?:s|ed)?|forbidden|forbids?|barred|avoid(?:s|ing)?|refrains?)\b|\bnot\s+(?:be\s+)?(?:permitted|allowed|permissible)\b"
-    r"|\bno\s+(?:\w+\s+){1,3}(?:shall|may|must|can|should)\b|\bneither\b.{0,60}\b(?:shall|may|must)\b", re.I)
+    r"|\b(?:(?:shall|must|should|may|will)\s+be\s+)?(?:required|obliged|obligated)\s+not\s+to\b"
+    r"|\bno\s+(?:\w+\s+){1,3}(?:shall|may|must|can|should)\b|\bneither\b.{0,60}\b(?:shall|may|must)\b"
+    # "No bank, and no director, officer or agent of a bank that reports ..., may notify": the verb comes late
+    rf"|\bno\s+(?:\w+\s+){{0,2}}{_ACTOR}(?=,|\s+(?:or|and|of|to|in|that|which|who)\b)[^.;:]{{0,160}}?\b(?:shall|may|must|can|should)\b",
+    re.I)
+# "situations in which verification cannot be completed": something that can't be done, not something forbidden
+_UNABLE = re.compile(r"(\b(?:if|when|whenever|where|wherever|whether|because|unless|in\s+which)\b[^,;]{0,80}?)"
+                     r"\b(?:can\s*not|can['’]t)\b", re.I)
 _WAIVE = re.compile(
     r"\bneed\s+not\b|\b(?:(?:must|shall|may|will|should)\s+)?(?:not|never)\s+(?:be\s+)?(?:required|obliged|obligated|necessary|mandatory)\b"
     r"|\b(?:do|does|did)(?:\s+not|n['’]t)\s+(?:need|have)\s+to\b|\bexempt(?:ed)?\s+from\b"
     r"|\b(?:there\s+(?:shall|will|may|should)\s+be\s+)?no\s+(?:need|requirement|obligation|necessity)\b", re.I)
 _OBLIGE = re.compile(
     r"\b(?:must|shall|should|ought\s+to)\b|\b(?:is|are|be|being)\s+(?:\w+\s+)?(?:required|obliged|obligated)\b"
-    r"|\b(?:requires?|mandatory|ha(?:s|ve)\s+to|needs?\s+to)\b", re.I)
+    r"|\b(?:requires?|required\s+to|mandatory|ha(?:s|ve)\s+to|needs?\s+to)\b", re.I)
 _PERMIT = re.compile(r"\b(?:may|can)\b|\b(?:permitted|allowed|permits?|allows?)\b", re.I)
 
 # Sentence ends, including ones glued to a footnote number ("affiliate.120 31 CFR ...").
@@ -46,12 +54,14 @@ _IGNORE = set(
 HARD = frozenset({("prohibit", "oblige"), ("prohibit", "permit"), ("oblige", "prohibit"), ("permit", "prohibit"),
                   ("waive", "oblige"), ("oblige", "waive")})
 MIN_OVERLAP = 0.4
+MIN_CLAIM_WORDS = 5
 
 
 def duties(text: str) -> set[str]:
     """Duty classes in a clause. Each form is removed once found, so "must not" is only
     `prohibit` and "shall not be required to" is only `waive`."""
     out = set()
+    text = _UNABLE.sub(r"\1", text)
     for name, rx in (("waive", _WAIVE), ("prohibit", _PROHIBIT), ("oblige", _OBLIGE), ("permit", _PERMIT)):
         if rx.search(text):
             out.add(name)
@@ -73,12 +83,30 @@ def _words(text: str) -> set[str]:
     return {stem(w) for w in _TOKEN.findall(re.sub(r"\[\d+\]", " ", text.lower())) if w not in _IGNORE}
 
 
+def _claims(sentence: str) -> list[str]:
+    """The parts of a sentence that each state a duty of their own: "the bank may use a
+    relative's number, but must record this". Short ones stay with the part before."""
+    out: list[str] = []
+    for part in _CLAUSE.split(sentence):
+        if out and (len(_words(part)) < MIN_CLAIM_WORDS or len(_words(out[-1])) < MIN_CLAIM_WORDS):
+            out[-1] += ", " + part
+        else:
+            out.append(part)
+    return out
+
+
 def duty_conflict(sentence: str, passages: list[str]) -> dict | None:
     """Details of a reversal, or None. Reported only when every closely matching clause
     disagrees, so a passage that states both a rule and its exception isn't flagged.
     Sentences that spell out an exception are left alone: they mix two duties."""
-    claim, words = duties(sentence), _words(sentence)
-    if not claim or not words or _EXCEPTION.search(sentence):
+    if _EXCEPTION.search(sentence):
+        return None
+    return next(filter(None, (_conflict(part, passages) for part in _claims(sentence))), None)
+
+
+def _conflict(claimed: str, passages: list[str]) -> dict | None:
+    claim, words = duties(claimed), _words(claimed)
+    if not claim or not words:
         return None
     scored = []
     for passage in passages:

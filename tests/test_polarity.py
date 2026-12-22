@@ -8,6 +8,11 @@ from src.rag.schemas import Chunk, ScoredChunk
 from tests.conftest import FakeRetriever, fake_gen
 
 P = "Banks must file the report within 30 days but must not notify the customer."
+NO_BANK = ("Prohibition of SAR Disclosure No bank, and no director, officer, employee, or agent of a bank that reports a "
+           "suspicious transaction may notify any person involved in the transaction that the transaction has been reported.")
+OTP = ("However, if the customer does not have their own mobile number, the bank may use the mobile number of their family / "
+       "relatives / known persons for this purpose and shall clearly mention it in the CAF. The mobile number of the "
+       "authorised officer registered with the bank shall not be used for customer signature.")
 REVERSED = [
     ("Banks must not open anonymous accounts.", "Banks must open anonymous accounts."),
     ("A bank may disclose the SAR to FinCEN.", "A bank must not disclose the SAR to FinCEN."),
@@ -16,6 +21,9 @@ REVERSED = [
     ("Periodic updation is not required for low risk customers.",
      "Periodic updation is required for low risk customers."),
     ("Banks should verify the source of wealth of PEPs.", "Banks need not verify the source of wealth of PEPs."),
+    (NO_BANK, "A bank may notify the person involved in the transaction that the transaction has been reported."),
+    ("It should be required not to open the account or perform the transaction.",
+     "It should open the account and perform the transaction."),
 ]
 FAITHFUL = [
     (P, "Banks must not notify the customer."),
@@ -25,6 +33,15 @@ FAITHFUL = [
     ("A bank may be required to file a CTR.", "A bank must file a CTR."),
     ("The customer shall not be required to furnish an additional OVD.",
      "The customer need not furnish an additional OVD."),
+    # Three correct answers the first full v0.5 run withheld, and the FATF wording their fix ran into
+    (NO_BANK, "No. A bank may not notify any person involved in the transaction that it was reported, and a SAR is confidential."),
+    ("Identification of information required to be obtained (including name, address, taxpayer identification number (TIN), "
+     "and date of birth, for individuals), and procedures that address situations in which verification cannot be completed.",
+     "It must also obtain an individual's address, TIN, and date of birth, as identifying information for individuals."),
+    (OTP, "The bank may use a relative's or known person's mobile number for the customer, but it must clearly record this in "
+          "the CAF and must not use the authorised officer's registered mobile number."),
+    ("Where it is unable to comply with the CDD requirements, it should be required not to open the account.",
+     "If a financial institution cannot comply with the CDD requirements, it should not open the account."),
     ("There shall be no need for a fresh CDD exercise when a customer transfers an account.",
      "Banks are not required to repeat the CDD exercise when a customer transfers an account."),
     ("A bank is prohibited from maintaining an account for a foreign shell bank.119 An exception, however, permits a "

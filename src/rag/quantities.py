@@ -49,6 +49,9 @@ _MATH = re.compile(r"\\\(.*?\\\)|\\\[.*?\\\]|\$\$.*?\$\$|\^\s*\{?-?[\d.]+\}?", r
 # Only where a new sentence follows, so "$1,234.56 per day" is left alone.
 _GLUED_FOOTNOTE = re.compile(r"(\d{1,3}(?:,\d{2,3})+)\.(\d{1,3})(?=\s+[A-Z(]|\s*$)")
 
+# "on the 31st day" is a deadline. Small ordinals are left out: they are as often written "first" or "second".
+_ORDINAL = re.compile(r"\b(\d{2,})(?:st|nd|rd|th)\b")
+
 # Not quantities: citation markers, section/page references, numbered-list bullets.
 _NOISE = re.compile(r"\[\d+\]|§\s*\d+(?:\.\d+)*|\b(?:pages?|sections?|paragraphs?|recommendations?)\s+\d+(?:\.\d+)*"
                     r"|(?m:^\s*\d{1,2}[.)]\s)", re.I)
@@ -99,7 +102,7 @@ def _units_of(before: str, after: str) -> tuple[frozenset[str], float]:
 
 
 def quantities(text: str) -> list[Quantity]:
-    text = _NOISE.sub(" ; ", _MATH.sub(" ; ", text))
+    text = _ORDINAL.sub(r"\1", _NOISE.sub(" ; ", _MATH.sub(" ; ", text)))
     text = _SPACED.sub(lambda m: m.group(0).replace(" ", ",").replace("\u00a0", ","), text)
     found = []
     for m in _NUM.finditer(text):
