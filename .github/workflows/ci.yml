@@ -81,7 +81,7 @@ jobs:
           key: corpus-v2-${{ hashFiles('requirements.txt', 'scripts/download_corpus.py') }}
           restore-keys: corpus-v2-
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -r requirements-dev.txt
-      - run: python -m scripts.download_corpus
+      - run: python -m scripts.download_corpus --allow-partial      # RBI's site blocks GitHub runners
       - run: python -m src.rag.cli ingest        # local: builds FAISS + BM25; postgres: migrate + sync
       - run: python -m eval.evaluate --retrieval-only
       - run: cat eval/results/latest.md

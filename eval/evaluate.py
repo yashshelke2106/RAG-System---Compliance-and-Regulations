@@ -350,6 +350,8 @@ def to_markdown(res: dict) -> str:
     L = [f"# Eval results — {res['meta']['timestamp']}", "",
          f"Store: {res['meta']['store']} | corpus chunks: {res['meta']['n_chunks']} | in-corpus Qs: {len(labelled(EVAL['in_corpus']))} | "
          f"out-of-corpus Qs: {len(EVAL['out_of_corpus'])} | generator: {res['meta']['llm']}", "",
+         *([f"**Partial corpus: {len(res['meta']['skipped_questions'])} questions skipped because their source document "
+            "is missing. Not comparable with a full run.**", ""] if res["meta"].get("skipped_questions") else []),
          "## Retrieval ablation", "",
          "| mode | Hit@1 (95% CI) | Recall@5 (95% CI) | MRR | nDCG@5 | p50 ms |", "|---|---|---|---|---|---|"]
     for m, r in res["retrieval"].items():
@@ -407,6 +409,20 @@ def to_markdown(res: dict) -> str:
     return "\n".join(L) + "\n"
 
 
+def drop_questions_without_source(manifest_path: Path) -> list[str]:
+    """If the corpus was built without its last part, remove the questions that need it
+    and return their ids, so a partial run is never mistaken for a full one."""
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+    pages = {doc: m["pages"] for doc, m in manifest.items() if m.get("missing")}
+    dropped = [i["id"] for i in EVAL["in_corpus"]
+               if any(min(g["pages"], default=0) > pages.get(g["doc"], float("inf")) for g in i["gold"])]
+    EVAL["in_corpus"] = [i for i in EVAL["in_corpus"] if i["id"] not in dropped]
+    items = {i["id"] for i in EVAL["in_corpus"]}
+    if dropped and "judge_calibration" in EVAL:
+        EVAL["judge_calibration"]["cases"] = [c for c in EVAL["judge_calibration"]["cases"] if c["id"] in items]
+    return dropped
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--retrieval-only", action="store_true", help="skip generation (fast)")
@@ -421,8 +437,9 @@ def main() -> None:
     logger = QueryLogger(log_dir=OUT)
     logger.path = log_path
 
+    dropped = drop_questions_without_source(settings.data_dir / "MANIFEST.json")
     retriever = HybridRetriever()
-    res = {"meta": {"timestamp": time.strftime("%Y-%m-%d %H:%M"), "n_chunks": retriever.index.n_chunks(), "store": settings.store_backend,
+    res = {"meta": {"skipped_questions": dropped, "timestamp": time.strftime("%Y-%m-%d %H:%M"), "n_chunks": retriever.index.n_chunks(), "store": settings.store_backend,
                     "llm": f"{settings.llm_backend}:{settings.llm_model or 'default'}"}}
     print("Retrieval ablation ..."); res["retrieval"] = retrieval_eval(retriever)
     print("Guardrails ...");        res["guardrails"] = guardrail_eval()

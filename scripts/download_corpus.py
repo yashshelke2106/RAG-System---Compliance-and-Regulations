@@ -30,6 +30,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw"
+LOCAL = RAW.parent / "sources"      # PDFs saved by hand; see _from_folder
 UA = {"User-Agent": "Mozilla/5.0 (compliance-rag corpus downloader; research use)"}
 
 
@@ -108,7 +109,7 @@ SOURCES: dict[str, dict] = {
             ]},
             # Last part on purpose: an amendment that changes its length can't shift the others.
             {"name": "RBI (Commercial Banks - Know Your Customer) Directions, 2025", "min_pages": 80,
-             "edition": "updated as on 2026-11-27",
+             "edition": "updated as on 2026-11-27", "local": "RBI-KYC-Directions-2025.pdf",
              "sha256": "46497f592533f837676089c4f223cc6d8e803c4fa06bd09b74bd7a41022bcb3b", "urls": [
                 "https://rbidocs.rbi.org.in/rdocs/notification/PDFs/169MD.PDF",
                 "https://web.archive.org/web/2026id_/https://rbidocs.rbi.org.in/rdocs/notification/PDFs/169MD.PDF",
@@ -126,6 +127,17 @@ def _valid_pdf(data: bytes, min_pages: int, pages: int | None = None) -> int:
         return 0
     n = len(PdfReader(io.BytesIO(data)).pages)
     return n if (n == pages if pages else n >= min_pages) else 0
+
+
+def _from_folder(part: dict) -> tuple[bytes, str, int]:
+    """A copy the user downloaded in a browser, for sites that turn scripts away."""
+    path = LOCAL / part.get("local", "")
+    if "local" not in part or not path.is_file():
+        return b"", "", 0
+    data = path.read_bytes()
+    n = _valid_pdf(data, part.get("min_pages", 1), part.get("pages"))
+    print(f"  using {path.relative_to(LOCAL.parent.parent)}" if n else f"  ! {path.name} is not the expected PDF")
+    return (data, part["urls"][0], n) if n else (b"", "", 0)
 
 
 def _fetch_first(urls: list[str], min_pages: int, pages: int | None = None) -> tuple[bytes, str, int]:
@@ -148,6 +160,9 @@ def main() -> int:
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--allow-partial", action="store_true",
+                    help="accept a compendium without its last part (RBI). The eval then skips, and lists, the "
+                         "questions that need it. For CI: RBI's site doesn't serve the PDF to GitHub's servers.")
     args = ap.parse_args()
     RAW.mkdir(parents=True, exist_ok=True)
     manifest_path = RAW / "MANIFEST.json"
@@ -157,16 +172,22 @@ def main() -> int:
     for name, spec in SOURCES.items():
         out = RAW / name
         current = manifest.get(name, {}).get("revision", 1) == spec.get("revision", 1)
-        if out.exists() and current and not args.force:
+        complete = args.allow_partial or not manifest.get(name, {}).get("missing")
+        if out.exists() and current and complete and not args.force:
             print(f"= {name} already present")
             continue
         print(f"+ {name}")
         if "parts" in spec:
             writer, sources, missing = PdfWriter(), [], []
             for part in spec["parts"]:
-                data, url, n = _fetch_first(part["urls"], part.get("min_pages", 1), part.get("pages"))
+                data, url, n = _from_folder(part)
+                if not data:
+                    data, url, n = _fetch_first(part["urls"], part.get("min_pages", 1), part.get("pages"))
                 if not data:
                     print(f"  ! could not fetch part: {part['name']}")
+                    if "local" in part:
+                        print(f"    Open {part['urls'][0]} in a browser, save it as\n    {LOCAL / part['local']}\n"
+                              "    and run this command again.")
                     missing.append(part["name"])
                     continue
                 for p in PdfReader(io.BytesIO(data)).pages:
@@ -183,7 +204,9 @@ def main() -> int:
             buf = io.BytesIO()
             writer.write(buf)
             data, n = buf.getvalue(), len(writer.pages)
-            if missing or n < spec["min_pages"]:      # a missing part would shift the gold pages
+            # A missing part shifts the gold pages of everything after it, so only the last may be absent.
+            only_last = missing == [spec["parts"][-1]["name"]]
+            if (missing and not (args.allow_partial and only_last)) or n < spec["min_pages"]:
                 failed.append(name)
                 continue
             src: object = sources
@@ -196,7 +219,7 @@ def main() -> int:
         out.write_bytes(data)
         manifest[name] = {"source": src, "pages": n, "bytes": len(data),
                           "sha256": hashlib.sha256(data).hexdigest(), "licence": spec["licence"],
-                          "revision": spec.get("revision", 1)}
+                          "revision": spec.get("revision", 1), "missing": missing if "parts" in spec else []}
         print(f"  saved {name}: {n} pages, {len(data) / 1e6:.1f} MB")
 
     manifest_path.write_text(json.dumps(manifest, indent=2))

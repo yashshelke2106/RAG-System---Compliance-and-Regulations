@@ -47,3 +47,51 @@ def test_old_copy_is_replaced_when_sources_change(tmp_path, monkeypatch):
     assert m["pages"] == 4 and m["source"][1]["edition"].startswith("CHANGED")
     stamp = (tmp_path / name).stat().st_mtime_ns
     assert dc.main() == 0 and (tmp_path / name).stat().st_mtime_ns == stamp      # now up to date
+
+
+def _two_parts(tmp_path, monkeypatch, get, *argv):
+    name = "K.pdf"
+    monkeypatch.setattr(dc, "RAW", tmp_path / "raw")
+    monkeypatch.setattr(dc, "LOCAL", tmp_path / "data" / "sources")
+    monkeypatch.setattr(dc, "SOURCES", {name: {"min_pages": 2, "licence": "x", "parts": [
+        {"name": "a", "pages": 2, "urls": ["a"]},
+        {"name": "rbi", "min_pages": 1, "edition": "e", "sha256": "0", "local": "rbi.pdf", "urls": ["rbi"]}]}})
+    monkeypatch.setattr(dc, "_get", get)
+    monkeypatch.setattr("sys.argv", ["x", *argv])
+    return tmp_path / "raw" / "MANIFEST.json", name
+
+
+def test_missing_last_part_needs_an_explicit_flag(tmp_path, monkeypatch):
+    def get(url, *a):
+        return _pdf(2) if url == "a" else b"<!DOCTYPE html>"
+    _two_parts(tmp_path, monkeypatch, get)
+    assert dc.main() == 1
+    path, name = _two_parts(tmp_path, monkeypatch, get, "--allow-partial")
+    assert dc.main() == 0 and json.loads(path.read_text())[name]["missing"] == ["rbi"]
+    # a copy saved by hand completes it, without the flag
+    (tmp_path / "data" / "sources").mkdir(parents=True)
+    (tmp_path / "data" / "sources" / "rbi.pdf").write_bytes(_pdf(3))
+    _two_parts(tmp_path, monkeypatch, get)
+    assert dc.main() == 0
+    m = json.loads(path.read_text())[name]
+    assert m["missing"] == [] and m["pages"] == 5
+
+
+def test_missing_first_part_is_never_accepted(tmp_path, monkeypatch):
+    _two_parts(tmp_path, monkeypatch, lambda url, *a: _pdf(4) if url == "rbi" else b"no", "--allow-partial")
+    assert dc.main() == 1
+
+
+def test_partial_corpus_drops_and_reports_its_questions(tmp_path, monkeypatch):
+    from eval import evaluate as ev
+
+    monkeypatch.setattr(ev, "EVAL", json.loads(json.dumps(ev.EVAL)))
+    m = tmp_path / "MANIFEST.json"
+    m.write_text(json.dumps({"KYC-AML-Compendium.pdf": {"pages": 594, "missing": ["rbi"]}}))
+    dropped = ev.drop_questions_without_source(m)
+    left = ev.EVAL["in_corpus"]
+    assert {"kyc-11", "kyc-28", "kyc-44"} <= set(dropped) and len(dropped) + len(left) == 68
+    assert not any(i.get("source") == "rbi" for i in left)
+    assert all(c["id"] in {i["id"] for i in left} for c in ev.EVAL["judge_calibration"]["cases"])
+    m.write_text(json.dumps({"KYC-AML-Compendium.pdf": {"pages": 697, "missing": []}}))
+    assert ev.drop_questions_without_source(m) == []

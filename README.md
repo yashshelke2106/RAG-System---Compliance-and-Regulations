@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-134%20passing-2ecc9b)
+![Tests](https://img.shields.io/badge/tests-137%20passing-2ecc9b)
 
 ---
 
@@ -126,6 +126,7 @@ At the default size: 344 sections detected, 269 of them split into several chunk
 - **Small, author-written eval set.** With 37 questions (68 from v0.4), one question moved a score by 2.7 points, and questions written while reading the source tend to be easier than real user questions.
 - **The refusal result is optimistic.** A perfect score most likely means the 10 out-of-corpus questions are easy to tell apart, not that refusal is solved.
 - **Latency** was measured on GitHub Actions CPU runners: no GPU, no load test.
+- **CI scores a partial corpus.** RBI's site doesn't serve its PDF to GitHub's servers, so CI skips the questions that need it and says how many. Full results come from a local run.
 - **The FFIEC manual is the 2014 edition**, so US answers may be out of date. FATF is the October 2025 edition, and the RBI part is now the *Commercial Banks – Know Your Customer Directions, 2025*, as updated on 27 November 2026.
 - **The duty-reversal check is rule-based.** On the RBI Directions it caught 235 of 265 mechanically reversed rules, with no false alarms on 539 unmodified sentences. Verbatim text is easier than an LLM's paraphrase, so the full eval also reports every correct answer it withholds. It skips sentences that spell out an exception ("prohibited, except...").
 - **Conditions aren't checked.** If the source gives 30 days in one case and 60 in another, an answer that swaps them passes.
@@ -221,7 +222,7 @@ Results from the latest run are in [Results](#results). `scripts/label_gold.py` 
 ## Tests
 
 ```bash
-pytest -q                                                    # 126 unit tests, no models, no services
+pytest -q                                                    # 129 unit tests, no models, no services
 TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 8 Postgres + pgvector tests
 ```
 
@@ -292,7 +293,7 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
 ├── eval/                      # eval_set.json, metrics.py, evaluate.py, judge.py, gate.py, thresholds.json
 ├── web/index.html             # dashboard
-└── tests/                     # 126 unit + 8 Postgres integration tests; fixtures/sample_pdfs
+└── tests/                     # 129 unit + 8 Postgres integration tests; fixtures/sample_pdfs
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.
