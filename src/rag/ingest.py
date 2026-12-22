@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
 
 from .access import load_acl, roles_for_doc
@@ -16,6 +17,15 @@ def _doc_title(doc_id: str) -> str:
     return stem.replace("-", " ").replace("_", " ").strip()
 
 
+# Control characters some PDFs emit for unmapped glyphs, and lone surrogates. Postgres
+# rejects NUL and surrogates in text columns, so one of them would fail the whole ingest.
+_UNSTORABLE = re.compile(r"[\x00-\x08\x0b\x0e-\x1f\x7f\ud800-\udfff]")
+
+
+def clean_text(text: str | None) -> str:
+    return _UNSTORABLE.sub("", text or "")
+
+
 def read_pdf_pages(path: Path, extractor: str | None = None) -> list[PageText]:
     """Per-page text. PDF_EXTRACTOR=pymupdf (default when installed) keeps word spacing
     much better than pypdf on books set with tight kerning; pypdf is the fallback."""
@@ -27,17 +37,17 @@ def read_pdf_pages(path: Path, extractor: str | None = None) -> list[PageText]:
             import fitz  # PyMuPDF
 
             with fitz.open(str(path)) as doc:
-                return [PageText(page=i, text=pg.get_text("text") or "") for i, pg in enumerate(doc, start=1)]
+                return [PageText(page=i, text=clean_text(pg.get_text("text"))) for i, pg in enumerate(doc, start=1)]
         except ImportError:
             if extractor == "pymupdf":
                 raise
     from pypdf import PdfReader
 
     reader = PdfReader(str(path))
-    return [PageText(page=i, text=page.extract_text() or "") for i, page in enumerate(reader.pages, start=1)]
+    return [PageText(page=i, text=clean_text(page.extract_text())) for i, page in enumerate(reader.pages, start=1)]
 
 
-CHUNKER_VERSION = 1      # bump when chunking.py or text extraction changes its output
+CHUNKER_VERSION = 2      # bump when chunking.py or text extraction changes its output
 
 
 def extractor_name() -> str:

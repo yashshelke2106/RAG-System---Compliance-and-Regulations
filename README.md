@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-137%20passing-2ecc9b)
+![Tests](https://img.shields.io/badge/tests-138%20passing-2ecc9b)
 
 ---
 
@@ -223,7 +223,7 @@ Results from the latest run are in [Results](#results). `scripts/label_gold.py` 
 
 ```bash
 pytest -q                                                    # 129 unit tests, no models, no services
-TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 8 Postgres + pgvector tests
+TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 9 Postgres + pgvector tests
 ```
 
 Coverage includes auth (expired and wrong-audience JWTs, demo keys in prod), 401/403/422/429/503 paths, ACL in SQL and in memory, cache isolation by role/index version/model, Redis-down fail-open, retry and backoff classification, prompt-injection framing, incremental ingest (skip / replace / ACL change / prune), audit log, citation verification, all refusal gates, and the eval gate.
@@ -293,7 +293,7 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
 ├── eval/                      # eval_set.json, metrics.py, evaluate.py, judge.py, gate.py, thresholds.json
 ├── web/index.html             # dashboard
-└── tests/                     # 129 unit + 8 Postgres integration tests; fixtures/sample_pdfs
+└── tests/                     # 129 unit + 9 Postgres integration tests; fixtures/sample_pdfs
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.

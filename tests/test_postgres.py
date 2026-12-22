@@ -137,3 +137,14 @@ def test_audit_write_failure(index, monkeypatch):
     monkeypatch.setattr(settings, "audit_fail_closed", True)
     with pytest.raises(AuditError):
         lg.log(rec)
+
+
+def test_pdf_with_control_characters_can_be_ingested(index, data_dir, monkeypatch):
+    """Real PDFs contain NUL bytes, which Postgres refuses to store."""
+    import fitz
+
+    real = fitz.Page.get_text
+    monkeypatch.setattr(fitz.Page, "get_text", lambda self, *a, **k: "\x00\x03" + real(self, *a, **k) + "\ud835")
+    monkeypatch.setattr(settings, "chunk_size", 777)       # forces every file to be ingested again
+    r = index.sync(data_dir)
+    assert len(r.added + r.updated) == 3 and index.n_chunks() > 0
