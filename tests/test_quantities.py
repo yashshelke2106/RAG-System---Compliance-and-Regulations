@@ -19,6 +19,8 @@ CASES = [   # source, answer, figures that must be reported as ungrounded
     ("Within thirty (30) calendar days.", "Within 30 days [1].", []),
     ("Reviewed every 12 months.", "Reviewed every year; that is one year [1].", []),
     ("Retain for five to ten years.", "Retain for at least 5 years [1].", []),
+    ("A threshold no higher than USD/EUR 1 000.", "At most USD 1,000 [1].", []),
+    ("A threshold no higher than USD/EUR 1 000.", "At most USD 1 [1].", [1]),
     ("Occasional transactions above USD/EUR 15,000.", "Transactions above EUR 15,000 [1].", []),
 ]
 

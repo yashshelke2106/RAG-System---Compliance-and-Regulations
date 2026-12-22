@@ -30,9 +30,12 @@ _OBLIGE = re.compile(
     r"|\b(?:requires?|mandatory|ha(?:s|ve)\s+to|needs?\s+to)\b", re.I)
 _PERMIT = re.compile(r"\b(?:may|can)\b|\b(?:permitted|allowed|permits?|allows?)\b", re.I)
 
-_CLAUSE = re.compile(r"(?<=[.;:!?])\s+|,?\s+(?:but|however|whereas|although)\s+"
+# Sentence ends, including ones glued to a footnote number ("affiliate.120 31 CFR ...").
+_CLAUSE = re.compile(r"(?<=[.;:!?])\s+|(?<=[a-z]\.)\d{1,3}\s+(?=[A-Z0-9])|,?\s+(?:but|however|whereas|although)\s+"
                      r"|,?\s+and\s+(?=(?:must|shall|may|should)\b)",
                      re.I)
+# "Prohibited, except for X" and "an exception permits X" state one rule from two sides.
+_EXCEPTION = re.compile(r"\b(?:except(?:ion|ions|ed)?|unless|other\s+than|notwithstanding)\b", re.I)
 _TOKEN = re.compile(r"[a-z0-9]+")
 _IGNORE = set(
     "a an the of to in on for and or is are be been being by with as at that this it its from any all each who which "
@@ -72,9 +75,10 @@ def _words(text: str) -> set[str]:
 
 def duty_conflict(sentence: str, passages: list[str]) -> dict | None:
     """Details of a reversal, or None. Reported only when every closely matching clause
-    disagrees, so a passage that states both a rule and its exception isn't flagged."""
+    disagrees, so a passage that states both a rule and its exception isn't flagged.
+    Sentences that spell out an exception are left alone: they mix two duties."""
     claim, words = duties(sentence), _words(sentence)
-    if not claim or not words:
+    if not claim or not words or _EXCEPTION.search(sentence):
         return None
     scored = []
     for passage in passages:
@@ -88,7 +92,7 @@ def duty_conflict(sentence: str, passages: list[str]) -> dict | None:
     if best < MIN_OVERLAP:
         return None
     near = [(f, c) for s, f, c in scored if s >= best - 0.1]
-    if any(claim & f for f, _ in near):
+    if any(claim & f or _EXCEPTION.search(c) for f, c in near):
         return None
     for found, clause in near:
         for a in claim:

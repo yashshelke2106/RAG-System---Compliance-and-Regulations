@@ -32,6 +32,8 @@ _CURRENCY = {"$": "usd", "us$": "usd", "usd": "usd", "dollar": "usd", "dollars":
              "euro": "eur", "euros": "eur", "₹": "inr", "rs": "inr", "rs.": "inr", "inr": "inr", "rupee": "inr",
              "rupees": "inr", "£": "gbp", "gbp": "gbp"}
 _PREFIX = re.compile(r"((?:US\$|USD|EUR|INR|GBP|Rs\.?|Rupees|[$€₹£])(?:\s*/\s*(?:USD|EUR|INR|GBP|[$€₹£]))*)\s*$", re.I)
+# FATF style, "USD/EUR 1 000". Only right after a currency: elsewhere a space separates two numbers.
+_SPACED = re.compile(r"(?<=(?:USD|EUR|INR|GBP)[ \u00a0])\d{1,3}(?:[ \u00a0]\d{3})+(?!\d)")
 _SUFFIX = re.compile(
     r"^(?:\s*\(\s*[\w,\s-]{1,30}\))?[\s-]*(?:(?P<pct>%|per\s?cent\b|percent\b)"
     r"|(?P<cur>dollars?|rupees?|euros?|USD|EUR|INR|GBP)\b"
@@ -92,6 +94,7 @@ def _units_of(before: str, after: str) -> tuple[frozenset[str], float]:
 
 def quantities(text: str) -> list[Quantity]:
     text = _NOISE.sub(" ; ", text)
+    text = _SPACED.sub(lambda m: m.group(0).replace(" ", ",").replace("\u00a0", ","), text)
     found = []
     for m in _NUM.finditer(text):
         if m.group("digits"):

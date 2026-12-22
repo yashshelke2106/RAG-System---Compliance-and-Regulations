@@ -25,6 +25,10 @@ FAITHFUL = [
     ("A bank may be required to file a CTR.", "A bank must file a CTR."),
     ("The customer shall not be required to furnish an additional OVD.",
      "The customer need not furnish an additional OVD."),
+    ("A bank is prohibited from maintaining an account for a foreign shell bank.119 An exception, however, permits a "
+     "bank to maintain an account for a foreign shell bank that is a regulated affiliate.120 31 CFR 1010 also requires "
+     "that a bank take reasonable steps.",
+     "It is prohibited, except for a foreign shell bank that is a regulated affiliate."),
     ("Dynamic programming must not recompute subproblems.",
      "Dynamic programming can avoid recomputing subproblems."),
     ("Banks may rely on third parties. Banks shall not rely on third parties in high risk countries.",
