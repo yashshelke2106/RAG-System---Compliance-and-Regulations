@@ -31,6 +31,17 @@ jobs:
       - run: ruff check .
       - run: pytest -q -m "not integration"
 
+  browser:
+    # The page at "/" in Chromium, with a scripted model.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip}
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -r requirements-dev.txt playwright
+      - run: playwright install --with-deps chromium
+      - run: pytest -q tests/test_web.py
+
   integration:
     runs-on: ubuntu-latest
     services:
