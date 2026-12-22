@@ -147,4 +147,5 @@ def test_pdf_with_control_characters_can_be_ingested(index, data_dir, monkeypatc
     monkeypatch.setattr(fitz.Page, "get_text", lambda self, *a, **k: "\x00\x03" + real(self, *a, **k) + "\ud835")
     monkeypatch.setattr(settings, "chunk_size", 777)       # forces every file to be ingested again
     r = index.sync(data_dir)
-    assert len(r.added + r.updated) == 3 and index.n_chunks() > 0
+    assert sorted(r.added + r.updated) == sorted(p.name for p in data_dir.glob("*.pdf")) and not r.unchanged
+    assert index.n_chunks() > 0
