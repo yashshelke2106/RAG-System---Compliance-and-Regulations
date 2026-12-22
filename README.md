@@ -91,6 +91,19 @@ What made the difference, on the tuning set:
 
 Reranking is what fills the passages with the right evidence, at 0.4–0.8 s per query on a CPU.
 
+The Postgres store, which Docker Compose runs, gained as well. In CI (49 questions, without the RBI part) Recall@5 went from 0.939 to 0.980, and on FAISS + BM25 from 0.918 to 0.980.
+
+<details><summary>Chunk size: 900 characters keeps the best recall, but the differences are one or two questions</summary>
+
+| Chunk / overlap (chars) | Passages | Hit@1 | Recall@5 | Precision@5 | MRR |
+|---|---|---|---|---|---|
+| 600 / 100 | 8,526 | 0.662 | 0.951 | 0.474 | 0.783 |
+| **900 / 150 (default)** | 5,514 | 0.632 | 0.966 | 0.459 | 0.764 |
+| 1,200 / 200 | 4,131 | 0.632 | 0.936 | 0.406 | 0.770 |
+| 1,800 / 300 | 2,844 | 0.647 | 0.936 | 0.382 | 0.774 |
+
+</details>
+
 ### Are the answers right?
 
 Measured on **v0.4** with `gpt-6-luna` answering and `gpt-5.4` grading; the judge agreed with 15 of 16 hand-graded answers. *v0.5 hasn't been graded with a model yet.*
