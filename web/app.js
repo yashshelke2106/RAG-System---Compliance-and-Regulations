@@ -157,6 +157,12 @@ function inline(text) {
       : /^\\[([]/.test(part) ? maths(part.slice(2, -2)) : part);
 }
 
+/** The server's own messages can hold an address to go to. */
+function linked(text) {
+  return text.split(/(https:\/\/[^\s,]+[^\s,.])/).map((part) => part.startsWith("https://")
+    ? el("a", { href: part, target: "_blank", rel: "noopener noreferrer" }, part.slice("https://".length)) : part);
+}
+
 function pagesOf(source) {
   const first = source.page - source.page_offset, last = (source.page_end || source.page) - source.page_offset;
   return last > first ? `pages ${first}–${last}` : `page ${first}`;
@@ -274,7 +280,7 @@ function draw(turn) {
   if (state === "queued") parts.push(el("p", { className: "waiting" }, "Waiting for the question before it."));
   if (state === "asking") parts.push(el("p", { className: "waiting" }, "Searching the documents, then writing the answer ", el("span", { className: "clock" })));
   if (state === "failed") {
-    parts.push(el("p", { className: "problem" }, turn.problem),
+    parts.push(el("p", { className: "problem" }, ...linked(turn.problem)),
       el("button", { type: "button", onclick: () => retry(turn) }, "Ask again"));
   }
   if (reply?.guardrails.includes("pii") && reply.question !== turn.question) {

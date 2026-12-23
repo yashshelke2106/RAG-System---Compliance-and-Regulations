@@ -19,7 +19,7 @@ from src.rag.cache import RateLimiter
 from src.rag.config import ROOT, settings
 from src.rag.index import LocalIndex
 from src.rag.ingest import ingest_pdf
-from src.rag.llm import GenerationResult
+from src.rag.llm import GenerationError, GenerationResult
 from src.rag.observability import QueryLogger
 from src.rag.pipeline import RAGPipeline
 from src.rag.schemas import ScoredChunk, Usage
@@ -30,13 +30,21 @@ playwright = pytest.importorskip("playwright.sync_api")
 PDFS = ROOT / "tests" / "fixtures" / "sample_pdfs"
 ACL = {"default": ["*"], "AML-Policy.pdf": ["aml_analyst"], "Data-Retention-Privacy-Policy.pdf": ["privacy_officer"]}
 EDD, RECORDS = "Who approves EDD, and who is a beneficial owner?", "How long are records kept?"
+NO_CREDIT = "What is asked when the account is empty?"
 # question -> (words of the passages the search finds, what the model writes)
 SCRIPT = {
     EDD: (["obtain senior management approval", "ultimately owns or controls 25 percent"],
           "The firm must obtain senior management approval before onboarding [1]. "
           "A **beneficial owner** ultimately owns or controls 25 percent or more of a legal entity customer [2]."),
     RECORDS: (["minimum of five years"], "CDD and EDD records are retained <img src=x> for <b>five years</b> [1]."),
+    NO_CREDIT: (["minimum of five years"], None),
 }
+
+
+def write(question, _):
+    if SCRIPT[question][1] is None:
+        raise GenerationError("429 credit_balance_exhausted", "credit")
+    return GenerationResult(SCRIPT[question][1], Usage("fake", 100, 20, 0.0001))
 
 
 class Retriever:
@@ -61,7 +69,8 @@ def server(tmp_path_factory):
     app = uvicorn.Server(uvicorn.Config(api.app, host="127.0.0.1", port=port, log_level="warning", lifespan="off"))
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(settings, "data_dir", PDFS)
-        patch.setattr(pipeline_mod, "generate", lambda q, _: GenerationResult(SCRIPT[q][1], Usage("fake", 100, 20, 0.0001)))
+        patch.setattr(settings, "llm_backend", "openai")
+        patch.setattr(pipeline_mod, "generate", write)
         patch.setitem(api.app.dependency_overrides, api.get_pipeline, lambda: pipeline)
         patch.setitem(api.app.dependency_overrides, api.get_limiter, lambda: RateLimiter(client=None, per_minute=1000))
         patch.setitem(api._state, "users", None)
@@ -96,7 +105,8 @@ def open_page(server, browser):
         contexts.append(browser.new_context(viewport={"width": width, "height": height}))
         page = contexts[-1].new_page()
         page.on("pageerror", lambda e: errors.append(str(e)))
-        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        page.on("console", lambda m: errors.append(m.text)
+                if m.type == "error" and "Failed to load resource" not in m.text else None)      # a 503 is no page error
         page.goto(server)
         page.wait_for_selector("#shelf li")
         return page
@@ -140,6 +150,13 @@ def test_a_refusal_says_why_and_marks_nothing(open_page):
     ask(page, "What is the capital of France?", "refused")
     assert "don't seem to cover this" in page.inner_text(".turn:first-child")
     assert page.locator(".on, .sheet").count() == 0
+
+
+def test_a_failed_question_says_what_to_do(open_page):
+    page = open_page()
+    ask(page, NO_CREDIT, "failed")
+    assert "no credit left" in page.inner_text(".problem") and page.is_visible(".turn >> text=Ask again")
+    assert page.get_attribute(".problem a", "href") == "https://platform.openai.com/settings/organization/billing"
 
 
 def test_a_role_sees_only_its_own_documents_and_answers(open_page):

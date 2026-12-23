@@ -1,9 +1,11 @@
 """OpenAI adapter behaviour with a fake client (no network, no key)."""
 from types import SimpleNamespace as NS
 
+import httpx
 import pytest
 
-from src.rag.llm import GenerationError, OpenAIGenerator, estimate_cost
+from src.rag import llm
+from src.rag.llm import GenerationError, OpenAIGenerator, estimate_cost, what_to_do, with_retries
 
 
 class BadRequest(Exception):
@@ -76,3 +78,49 @@ def test_other_errors_propagate():
 
 def test_cost_for_default_openai_model():
     assert estimate_cost("gpt-5.4-mini", 1_000_000, 1_000_000) == 5.25
+
+
+@pytest.mark.parametrize("status, code, kind, reason, calls", [
+    (429, "credit_balance_exhausted", "insufficient_quota", "credit", 1),       # retrying can't cure these
+    (429, "project_spend_limit_exceeded", None, "credit", 1),
+    (401, "invalid_api_key", "invalid_request_error", "key", 1),
+    (403, "model_not_found", "invalid_request_error", "model", 1),
+    (404, "model_not_found", "invalid_request_error", "model", 1),
+    (400, "string_above_max_length", "invalid_request_error", "unavailable", 1),
+    (429, "rate_limit_exceeded", "requests", "busy", 3),                        # these can pass
+    (503, "server_is_overloaded", "service_unavailable_error", "busy", 3),
+    (None, None, None, "network", 3),
+])
+def test_a_failed_call_says_why_and_is_retried_only_if_that_helps(status, code, kind, reason, calls):
+    openai = pytest.importorskip("openai")
+    seen = []
+
+    def reply(request):
+        seen.append(request)
+        if status is None:
+            raise httpx.ConnectError("no route to host")
+        # The usual rate-limit text names the billing page, which must not be taken for "no credit".
+        text = "Limit reached. You can raise it by adding a payment method at https://platform.openai.com/account/billing."
+        return httpx.Response(status, json={"error": {"message": text, "type": kind, "param": None, "code": code}})
+    client = openai.OpenAI(api_key="x", max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(reply)))
+    generator = OpenAIGenerator("gpt-6-luna", client=client)
+    with pytest.raises(GenerationError) as e:
+        with_retries(lambda: generator.generate("q"), retries=2, sleep=lambda s: None)
+    assert e.value.reason == reason and len(seen) == calls
+
+
+def test_a_missing_key_is_reported_as_such(monkeypatch):
+    def start():
+        raise RuntimeError("The api_key client option must be set")
+    monkeypatch.setattr(llm, "get_generator", start)
+    with pytest.raises(GenerationError) as e:
+        llm.generate("q", [])
+    assert e.value.reason == "key"
+
+
+def test_what_to_do_names_the_place_to_go(monkeypatch):
+    monkeypatch.setattr(llm.settings, "llm_backend", "openai")
+    monkeypatch.setattr(llm.settings, "llm_model", "gpt-6-luna")
+    assert "https://platform.openai.com/settings/organization/billing" in what_to_do("credit")
+    assert "gpt-6-luna" in what_to_do("model")
+    assert not [r for r in llm.WHAT_TO_DO if "{" in what_to_do(r)]

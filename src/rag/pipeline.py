@@ -124,9 +124,9 @@ class RAGPipeline:
             try:
                 with tracer.stage("generate"):
                     gen = generate(question, scored)
-            except GenerationError:
+            except GenerationError as e:
                 ans.refusal_reason, ans.latency_ms = "generation_error", tracer.finish()
-                self.logger.log(self._record(ans, principal, [s.chunk.chunk_id for s in scored]))
+                self.logger.log(self._record(ans, principal, [s.chunk.chunk_id for s in scored]) | {"error": e.reason})
                 raise
             ans.usage = gen.usage
             raw = gen.text

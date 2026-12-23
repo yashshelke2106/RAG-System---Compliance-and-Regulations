@@ -41,7 +41,7 @@ from . import __version__, pages
 from .access import Principal, TokenError, UserDirectory, can_access, principal_from_jwt
 from .cache import AnswerCache, RateLimiter, get_redis
 from .config import settings
-from .llm import GenerationError, get_generator, model_name, resolve_backend
+from .llm import GenerationError, get_generator, model_name, resolve_backend, what_to_do
 from .observability import AuditError, summarize
 from .pipeline import RAGPipeline
 from .telemetry import HTTP, RATE_LIMITED, REGISTRY, client_request_id_var, request_id_var, setup_logging
@@ -187,9 +187,12 @@ async def request_context(request: Request, call_next):
 
 @app.exception_handler(GenerationError)
 async def _gen_error(_request: Request, exc: GenerationError):
-    log.error("generation failed: %s", exc)
-    return JSONResponse({"detail": "The answer generator is temporarily unavailable. Please retry."},
-                        status_code=503, headers={"Retry-After": "5"})
+    """In development the reply says what to do ("no credit left"). In production that is for
+    the log: the person asking can't top up the account."""
+    log.error("generation failed (%s): %s", exc.reason, exc)
+    passing = exc.reason in ("busy", "network", "unavailable")
+    return JSONResponse({"detail": what_to_do("unavailable" if settings.is_prod else exc.reason)},
+                        status_code=503, headers={"Retry-After": "5"} if passing or settings.is_prod else None)
 
 
 @app.exception_handler(AuditError)

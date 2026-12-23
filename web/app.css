@@ -178,7 +178,8 @@ dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 .refusal { max-width: 62ch; margin-top: 14px; font-size: 1.12rem; }
 .refusal strong { font-weight: 640; }
-.problem { margin: 12px 0; color: var(--wrong); }
+.problem { max-width: 62ch; margin: 12px 0; color: var(--wrong); }
+.problem a { color: inherit; font-weight: 600; overflow-wrap: anywhere; }
 .waiting { margin-top: 12px; color: var(--soft); }
 .asking .waiting::after {
   content: "";

@@ -10,7 +10,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.rag.llm import INSUFFICIENT, generate, model_name, resolve_backend  # noqa: E402
+from src.rag.llm import (  # noqa: E402
+    INSUFFICIENT,
+    GenerationError,
+    generate,
+    model_name,
+    resolve_backend,
+    what_to_do,
+)
 from src.rag.schemas import Chunk, ScoredChunk  # noqa: E402
 
 PASSAGE = ScoredChunk(Chunk("c1", "Employees must report suspicious activity to the Compliance Officer "
@@ -22,7 +29,11 @@ def main() -> int:
     for q, expect in (("How quickly must suspicious activity be reported?", "24"),
                       ("What is the corporate tax rate in Ireland?", INSUFFICIENT)):
         t = time.perf_counter()
-        out = generate(q, [PASSAGE])
+        try:
+            out = generate(q, [PASSAGE])
+        except GenerationError as e:
+            print(f"\nFAILED ({e.reason}): {what_to_do(e.reason)}\n\nThe provider said: {e}")
+            return 1
         ms = (time.perf_counter() - t) * 1000
         ok = expect in out.text
         print(f"\nQ: {q}\nA: {out.text}\n   {'OK' if ok else 'UNEXPECTED'} | {ms:.0f} ms | "

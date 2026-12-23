@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-201%20passing-2ecc9b)
+![Tests](https://img.shields.io/badge/tests-214%20passing-2ecc9b)
 
 ![An answer about India's "Small Account" limits on the left, and on the right the page of the RBI Directions it came from, with the same words marked in yellow on both](docs/dashboard.png)
 
@@ -43,7 +43,7 @@
 | Guardrails | input: prompt-injection block, PII (Aadhaar, PAN, card w/ Luhn, phone, email, IFSC, account no.) redacted before retrieval, LLM, cache and logs; output: every figure must appear in the cited passages **in the same unit** (`$10,000` ≠ `$10,000,000`, 5 years ≠ 5 months, lakh/crore and number words understood), reversed duties blocked (`must` vs `must not`), prompt-leak block, PII redaction |
 | Interface | the page at `/` shows an answer next to the cited page of the PDF and marks the words it rests on; underlines sentences that their source barely matches; explains each refusal in plain words. Works on phones, by keyboard and in dark mode. No framework and no build step; a strict content-security policy, and no text from a document or the model is ever read as HTML |
 | Grounding | 3 refusal gates; per-sentence citation check (invalid / uncited / unsupported / contradicted); passages marked as untrusted in the prompt |
-| Generation | `LLM_BACKEND=auto`: Claude if `ANTHROPIC_API_KEY` is set, else OpenAI (default `gpt-5.4-mini`), else local Flan-T5. The OpenAI adapter handles reasoning models (`max_completion_tokens`, `reasoning_effort`, unsupported-param retry, empty-output recovery); timeout plus exponential-backoff retries on 429/5xx; 503 on failure (no silent downgrade) |
+| Generation | `LLM_BACKEND=auto`: Claude if `ANTHROPIC_API_KEY` is set, else OpenAI (default `gpt-5.4-mini`), else local Flan-T5. The OpenAI adapter handles reasoning models (`max_completion_tokens`, `reasoning_effort`, unsupported-param retry, empty-output recovery); timeout plus exponential-backoff retries where they can help (rate limit, 5xx, no connection). A failed call returns 503 and says what to do (no credit, wrong key, unknown model, no connection, overload); no silent downgrade |
 | Caching | Redis, keyed by question + **roles** + **index version** + model + **answer config** (prompt, thresholds, guardrail settings); ingesting a new doc version or changing an ACL invalidates the cache automatically |
 | Rate limiting | per user per minute in Redis, `429` + `Retry-After`; fails open if Redis is down (configurable) |
 | Ingestion | SHA-256 per PDF plus a fingerprint of the chunking and embedding settings: both unchanged → skip, changed → replace in one transaction (version + 1), ACL-only change → roles update, `--prune` removes deleted docs |
@@ -252,10 +252,10 @@ Results from the latest run are in [Results](#results). `scripts/label_gold.py` 
 ## Tests
 
 ```bash
-pytest -q                                                    # 186 unit tests, no models, no services
+pytest -q                                                    # 198 unit tests, no models, no services
 TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 10 Postgres + pgvector tests
 pip install playwright && playwright install chromium        # once, then:
-pytest -q tests/test_web.py                                  # 5 tests of the page in a real browser
+pytest -q tests/test_web.py                                  # 6 tests of the page in a real browser
 ```
 
 Coverage includes auth (expired and wrong-audience JWTs, demo keys in prod), 401/403/422/429/503 paths, ACL in SQL and in memory, cache isolation by role/index version/model, Redis-down fail-open, retry and backoff classification, prompt-injection framing, incremental ingest (skip / replace / ACL change / prune), audit log, citation verification, all refusal gates, page images and marks (including who may see them), and the eval gate.
@@ -328,7 +328,7 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
 ├── eval/                      # eval_set.json, metrics.py, evaluate.py, judge.py, gate.py, thresholds.json
 ├── web/                       # the page at "/": index.html, app.css, app.js; fonts/ (Anek Latin, SIL Open Font License)
-└── tests/                     # 186 unit, 10 Postgres and 5 browser tests; fixtures/sample_pdfs
+└── tests/                     # 198 unit, 10 Postgres and 6 browser tests; fixtures/sample_pdfs
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.
