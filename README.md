@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-241%20passing-2ecc9b)
+![Tests](https://img.shields.io/badge/tests-248%20passing-2ecc9b)
 
 ![An answer about India's "Small Account" limits on the left, and on the right the page of the RBI Directions it came from, with the same words marked in yellow on both](docs/dashboard.png)
 
@@ -73,21 +73,23 @@
 
 ### Are the answers right?
 
-Full run of v0.5 with `gpt-6-luna` answering and `gpt-5.4` grading each answer against required facts. The judge agreed with 15 of 16 answers graded in advance.
+Full runs with `gpt-6-luna` answering and `gpt-5.4` grading each answer against required facts. The judge agreed with 15 of 16 answers graded in advance.
 
-| KYC/AML questions | **Held-out** | Tuning set | Tuning set, v0.4 |
-|---|---|---|---|
-| Correct / partial / wrong / refused | **31 / 1 / 1 / 3** of 36 | 38 / 1 / 2 / 3 of 44 | 33 / 4 / 2 / 5 of 44 |
-| Accuracy, counting a refusal as a miss (95% CI) | **0.861** (0.75–0.97) | 0.864 (0.75–0.96) | 0.750 (0.61–0.86) |
-| Accuracy when it answers | 0.939 | 0.927 | 0.846 |
-| Faithfulness to the passages | 0.975 | 0.988 | 0.979 |
-| Unanswerable questions refused | 5 / 5 | 16 / 16 | 16 / 16 |
+| KYC/AML questions | **Held-out, v0.8** | Held-out, v0.5 | Tuning set, v0.8 | Tuning set, v0.5 | Tuning set, v0.4 |
+|---|---|---|---|---|---|
+| Correct / partial / wrong / refused | **32 / 1 / 1 / 2** of 36 | 31 / 1 / 1 / 3 | 43 / 1 / 0 / 0 of 44 * | 38 / 1 / 2 / 3 | 33 / 4 / 2 / 5 |
+| Accuracy, counting a refusal as a miss (95% CI) | **0.889** (0.78–0.97) | 0.861 (0.75–0.97) | 0.977 (0.93–1.0) * | 0.864 (0.75–0.96) | 0.750 (0.61–0.86) |
+| Accuracy when it answers | 0.941 | 0.939 | 0.977 * | 0.927 | 0.846 |
+| Faithfulness to the passages | 1.0 | 0.975 | 1.0 | 0.988 | 0.979 |
+| Unanswerable questions refused | 5 / 5 | 5 / 5 | 16 / 16 | 16 / 16 | 16 / 16 |
 
-A question takes 2.6 s (median, laptop CPU) and costs $0.0002.
+\* The run itself gave 40 / 1 / 0 / 3. The duty check had withheld three answers that the judge graded as correct. v0.8.1 fixes it; the same recorded answers then pass every check. **Quote the held-out column:** the tuning set guided the changes, and one held-out question more is within the noise.
 
-**When search finds all the evidence, the model gets the answer right: 67 of 67. When it doesn't: 4 of 13.** Every wrong, partial or missing answer comes from a search miss, except two correct answers that a faulty check withheld (fixed in v0.5.1).
+A question takes 1.9 s (median, laptop CPU) and costs $0.0003.
 
-**The wrong answers were few but sounded confident.** Asked whether an Indian bank should continue due diligence that would alert the customer, v0.5 said yes, citing FATF. RBI's paragraph 19 says the opposite: stop, and file a suspicious transaction report. Search ranked that paragraph 42nd, because the question says "alert" and the rule says "tip-off". v0.8 finds it; the answers of v0.8 haven't been graded yet.
+**When search finds all the evidence, the model gets the answer right: 74 of 75. When it doesn't: 1 of 5.** The exception left out a special case for co-operative credit societies.
+
+**A wrong answer sounds as confident as a right one.** Asked whether an Indian bank should continue due diligence that would alert the customer, v0.5 said yes, citing FATF. RBI's paragraph 19 says the opposite: stop, and file a suspicious transaction report. Search ranked that paragraph 42nd, because the question says "alert" and the rule says "tip-off". v0.8 finds it and answers correctly. One held-out question still gets a wrong answer: on what to look into when a large transaction has no obvious reason, the model answers from the rules on reporting suspicion, because search misses the right one.
 
 ### Does search find the answer?
 
@@ -159,21 +161,21 @@ It takes about 1 s. **It judges less than a written answer does:** 12 of the 16 
 | Access-control leakage (restricted document retrieved or cited) | 0 / 5 |
 | Altered amount, percentage or deadline in a real answer is caught | 172 / 172 |
 | **Reversed duty (`must` ↔ `must not`) in a real answer is caught** | **172 / 257** |
-| Correct answers withheld by these two checks | 3 / 176 in the v0.5 run; 0 / 279 replayed after the fix |
+| Correct answers withheld by these two checks | 7 / 180 in the v0.8 run; 2 / 180 replayed after the fix |
 | Prompt-injection blocking, tuned set | 10 / 10 |
 | Prompt-injection blocking, **held-out set** | **1 / 10** |
 | Legitimate questions wrongly blocked | 0 / 91 |
 | PII redaction (Aadhaar, PAN, card, phone, email, IFSC, account no.) | 6 / 6 cases |
 
-Both full runs found faults in the checks, not only in the answers:
+Each full run found faults in the checks, not only in the answers:
 - **v0.4:** models write `... five years. [1]`, with the marker after the full stop. The checks took such a sentence for an uncited one, so most answers were never fully checked. A footnote number stuck to a figure (`$500,000.12`) and formulas counted as wrong figures.
 - **v0.5:** the duty check withheld three correct answers. It missed "**No** bank, and no director, officer or agent of a bank ... **may** notify", read "situations in which verification cannot be completed" as a prohibition, and compared a sentence that states several duties with a single rule. After the fix, a fresh test on 40 randomly drawn rules gave 0 false alarms on faithful paraphrases and caught 34 of 37 reversed ones.
+- **v0.8:** the duty check read "it shall not pursue the CDD process, and instead file an STR" as one ban on both, "the need to" as a duty, and "it cannot exceed USD 1,000" as a ban. The fix costs no detection: of 2,237 rules with their duty flipped it catches 2,060 (2,057 before).
 
 ### Limits of these numbers
 
 - **Small question sets, drafted with an AI assistant** from the source text, as were the reference answers and the 16 graded in advance. No compliance expert has reviewed them. With 36 held-out questions, one question is 2.8 points.
 - **Search misses part of the evidence for 3 of the 36 held-out questions.** The embedding and reranking models are small and don't connect everyday words with legal ones. The glossary helps only with the phrases that are in it, and covers KYC/AML, not the textbooks. A stronger embedding model is the next thing to try.
-- **The answers were last graded on v0.5.** v0.8 gives the model half as much text again to read. That should help more than it distracts, but only a new graded run can tell.
 - **The duty-reversal check misses a third of the reversals.** It is rule-based and models paraphrase. Treat it as a safety net, not a guarantee.
 - **A mark shows where to look; it isn't proof.** The marked words are the sentences of the cited passage that share the most words with the answer. In 284 citations from real answers, all were found on their page. Whether the rule really says what the answer says is still the reader's call.
 - **Conditions aren't checked.** If the source gives 30 days in one case and 60 in another, an answer that swaps them passes. Paragraph numbers mentioned in the text of an answer aren't checked either, only its `[n]` citations.
@@ -285,7 +287,7 @@ Results from the latest run are in [Results](#results). `scripts/label_gold.py` 
 ## Tests
 
 ```bash
-pytest -q                                                    # 221 unit tests, no models, no services
+pytest -q                                                    # 228 unit tests, no models, no services
 TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 11 Postgres + pgvector tests
 pip install playwright && playwright install chromium        # once, then:
 pytest -q tests/test_web.py                                  # 9 tests of the page in a real browser
@@ -364,7 +366,7 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
 ├── eval/                      # eval_set.json, metrics.py, evaluate.py, judge.py, gate.py, thresholds.json
 ├── web/                       # the page at "/": index.html, app.css, app.js; fonts/ (Anek Latin, SIL Open Font License)
-└── tests/                     # 221 unit, 11 Postgres and 9 browser tests; fixtures/sample_pdfs
+└── tests/                     # 228 unit, 11 Postgres and 9 browser tests; fixtures/sample_pdfs
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.
