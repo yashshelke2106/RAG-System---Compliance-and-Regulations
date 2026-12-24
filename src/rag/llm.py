@@ -9,8 +9,9 @@ Backends (LLM_BACKEND):
   * openai    - OpenAI chat completions via the `openai` SDK.
 
 API calls get a timeout and up to LLM_MAX_RETRIES retries with exponential
-backoff + jitter on transient errors (429, 5xx, timeouts, connection resets).
-After that a GenerationError is raised and the API returns 503. There is
+backoff + jitter on errors that can pass by themselves (rate limit, 5xx, timeouts,
+connection resets), and none on the others (no credit, wrong key, unknown model).
+After that a GenerationError is raised, and the API returns 503 and says why. There is
 deliberately no silent fallback to a weaker model: in a compliance tool a
 degraded answer that looks normal is worse than an honest "try again".
 
@@ -61,7 +62,30 @@ ANSWER:"""
 
 
 class GenerationError(RuntimeError):
-    """The generator failed after retries; the caller should surface a 503."""
+    """The generator failed, after retries where they could help; the caller should surface
+    a 503. `reason` is a key of WHAT_TO_DO."""
+
+    def __init__(self, message: str, reason: str = "unavailable") -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+# For the person who runs the app: what went wrong, and what cures it.
+WHAT_TO_DO = {
+    "credit": "{name} turned this down: the account has no credit left, or it reached a spending limit. Nothing is "
+              "wrong with the question. Add credit or raise the limit at {billing}, then ask again.",
+    "key": "{name} needs a valid API key, and the one in .env is missing, wrong or switched off. "
+           "Create one at {keys}, put it in .env and restart the app.",
+    "model": "{name} doesn't offer the model {model} to this API key. Check LLM_MODEL in .env, then restart the app.",
+    "network": "This computer couldn't reach {name}. Check the internet connection, VPN or firewall, then ask again.",
+    "busy": "{name} is overloaded, or it got too many requests at once. Wait a minute, then ask again.",
+    "unavailable": "The answer generator is temporarily unavailable. Please retry.",
+}
+_PROVIDERS = {       # backend -> name, where to add credit, where to create a key
+    "openai": ("OpenAI", "https://platform.openai.com/settings/organization/billing",
+               "https://platform.openai.com/settings/organization/api-keys"),
+    "anthropic": ("Anthropic", "the Claude Console", "the Claude Console"),
+}
 
 DEFAULT_MODELS = {
     "local": "google/flan-t5-base",
@@ -278,12 +302,38 @@ def get_generator() -> Generator:
     return _instance
 
 
-def is_transient(e: Exception) -> bool:
-    status = getattr(e, "status_code", None) or getattr(getattr(e, "response", None), "status_code", None)
-    if isinstance(status, int) and (status in (408, 409, 429) or status >= 500):
-        return True
+# OpenAI answers 429 both to an empty account and to a burst of requests. Its error code tells them
+# apart (developers.openai.com/api/docs/guides/error-codes); Anthropic says it in the message.
+_NO_CREDIT = re.compile(r"insufficient_quota|exceeded your current quota|credit.balance|"
+                        r"(?:spend|usage)_limit_exceeded|billing_hard_limit", re.I)
+
+
+def failure_reason(e: Exception) -> str:
+    """Which entry of WHAT_TO_DO fits this error from a provider."""
+    status = getattr(e, "status_code", None) or getattr(getattr(e, "response", None), "status_code", None) or 0
+    said = f"{getattr(e, 'code', None)} {getattr(e, 'type', None)} {e}"
     name = type(e).__name__.lower()
-    return any(k in name for k in ("timeout", "connection", "ratelimit", "overloaded", "internalserver"))
+    if _NO_CREDIT.search(said):
+        return "credit"
+    if status == 404 or "model_not_found" in said:
+        return "model"
+    if "unsupported_country" in said:                 # with a VPN, usually
+        return "network"
+    if status in (401, 403):
+        return "key"
+    if status in (408, 409, 429) or status >= 500 or \
+            any(k in name for k in ("timeout", "ratelimit", "overloaded", "internalserver")):
+        return "busy"
+    return "network" if "connection" in name else "unavailable"
+
+
+def what_to_do(reason: str) -> str:
+    name, billing, keys = _PROVIDERS.get(resolve_backend(), ("The model", "", ""))
+    return WHAT_TO_DO[reason].format(name=name, billing=billing, keys=keys, model=model_name())
+
+
+def is_transient(e: Exception) -> bool:
+    return failure_reason(e) in ("busy", "network")
 
 
 def with_retries(fn, *, retries: int | None = None, base_delay: float = 0.5, sleep=time.sleep):
@@ -293,14 +343,17 @@ def with_retries(fn, *, retries: int | None = None, base_delay: float = 0.5, sle
             return fn()
         except Exception as e:  # noqa: BLE001
             if attempt >= retries or not is_transient(e):
-                raise GenerationError(f"generation failed after {attempt + 1} attempt(s): {e}") from e
+                raise GenerationError(f"failed after {attempt + 1} attempt(s): {e}", failure_reason(e)) from e
             delay = base_delay * (2 ** attempt) * (0.5 + random.random())
             log.warning("transient generation error (attempt %d), retrying in %.2fs: %s", attempt + 1, delay, e)
             sleep(delay)
 
 
 def generate(question: str, scored: list[ScoredChunk]) -> GenerationResult:
-    gen = get_generator()
+    try:
+        gen = get_generator()
+    except Exception as e:  # noqa: BLE001
+        raise GenerationError(f"the generator can't start: {e}", "key" if "api_key" in str(e) else "unavailable") from e
     prompt = build_prompt(question, scored)
     while len(scored) > 1 and hasattr(gen, "fits") and not gen.fits(prompt):
         scored = scored[:-1]                      # drop the least relevant passage, never the question

@@ -10,6 +10,7 @@ from pathlib import Path
 from .access import load_acl, roles_for_doc
 from .chunking import PageText, chunk_pages
 from .config import settings
+from .pages import page_count
 from .schemas import Chunk
 
 log = logging.getLogger(__name__)
@@ -31,6 +32,17 @@ def publications(path: Path) -> list[tuple[str, int]]:
         return [(p["part"], int(p["pages"])) for p in source] if isinstance(source, list) else []
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return []
+
+
+def publication_list(doc_id: str, seen: dict[tuple[int, str], int]) -> list[dict]:
+    """What a document contains, for people: [{title, first_page, pages}]. `seen` maps
+    (page offset, title) to the last indexed page. The real length can be more, because
+    contents and index pages aren't indexed; without the PDF, the indexed part has to do."""
+    path = settings.data_dir / doc_id
+    length = dict(publications(path))
+    whole = None if length else page_count(path)
+    return [{"title": title, "first_page": offset + 1, "pages": length.get(title) or whole or last - offset}
+            for (offset, title), last in sorted(seen.items())]
 
 
 def content_hash(path: Path) -> str:

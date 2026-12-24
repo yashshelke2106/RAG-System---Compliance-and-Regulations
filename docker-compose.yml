@@ -56,7 +56,7 @@ services:
     build: .
     environment: *app-env
     ports: ["8000:8000"]
-    volumes: ["./config:/app/config:ro"]
+    volumes: ["./config:/app/config:ro", "./data/raw:/app/data/raw:ro"]     # the PDFs, to show cited pages
     depends_on:
       db: {condition: service_healthy}
       redis: {condition: service_healthy}

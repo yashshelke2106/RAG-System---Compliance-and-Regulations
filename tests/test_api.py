@@ -79,6 +79,19 @@ def test_generation_failure_is_503(client, monkeypatch):
     assert r.status_code == 503 and r.headers["Retry-After"]
 
 
+def test_a_failure_says_what_to_do_but_not_to_production_users(client, logger, monkeypatch):
+    def broke(q, s):
+        raise GenerationError("429 credit_balance_exhausted", "credit")
+    monkeypatch.setattr(pipeline_mod, "generate", broke)
+    monkeypatch.setattr(settings, "llm_backend", "openai")
+    r = _q(client, {"X-API-Key": "demo-aml-key"})
+    assert r.status_code == 503 and "no credit left" in r.json()["detail"] and "Retry-After" not in r.headers
+    assert logger.read()[-1]["error"] == "credit"
+    monkeypatch.setattr(settings, "env", "prod")
+    r = _q(client, {"Authorization": f"Bearer {mint_jwt('priya', ['aml_analyst'])}"})
+    assert r.status_code == 503 and "credit" not in r.text
+
+
 def test_admin_stats_and_metrics(client, monkeypatch):
     _q(client, {"X-API-Key": "demo-aml-key"})
     assert client.get("/admin/stats", headers={"X-API-Key": "demo-aml-key"}).status_code == 403

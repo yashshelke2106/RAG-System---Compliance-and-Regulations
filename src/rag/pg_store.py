@@ -130,12 +130,20 @@ class PgIndex:
             return False
 
     def documents(self) -> list[dict]:
+        from .ingest import publication_list
+
         with self.pool.connection() as conn:
             rows = conn.execute(
                 "SELECT doc_id, title, version, allowed_roles, n_chunks, ingested_at FROM documents ORDER BY doc_id"
             ).fetchall()
+            parts = conn.execute(
+                "SELECT doc_id, page_offset, doc_title, max(coalesce(page_end, page)) FROM chunks "
+                "GROUP BY doc_id, page_offset, doc_title").fetchall()
+        seen: dict[str, dict[tuple[int, str], int]] = {}
+        for doc_id, offset, title, last in parts:
+            seen.setdefault(doc_id, {})[(offset, title)] = last
         return [dict(zip(["doc_id", "title", "version", "allowed_roles", "n_chunks", "ingested_at"], r))
-                for r in rows]
+                | {"publications": publication_list(r[0], seen.get(r[0], {}))} for r in rows]
 
     # ---- ingestion -----------------------------------------------------------
     def sync(self, data_dir: Path | None = None, prune: bool = False) -> SyncReport:

@@ -76,6 +76,20 @@ def test_sentences_are_not_split_at_abbreviations_or_a_bare_yes():
     assert len(split_sentences("Verify identity [1]. Keep records [2]. Then report")) == 3
 
 
+def test_citation_quotes_what_carries_the_claim_in_reading_order():
+    text = "(a) identify PEPs with suitable systems; (b) obtain approval from senior management within 30 days; (c) keep a file."
+    c = Chunk("c", text, "d.pdf", "D", "Foreign Correspondent Account Recordkeeping, Reporting, and Due Diligence — Overv"[:80], 3,
+              heading="Part 2 › Foreign Correspondent Account Recordkeeping, Reporting, and Due Diligence — Overview")
+    cite = build_citations([ScoredChunk(c, 0.9)], "Senior management must approve within 30 days, and systems must identify PEPs [1].")[0]
+    assert cite.quote.startswith("(b)") and [q[:3] for q in cite.quotes] == ["(a)", "(b)"]
+    assert cite.section.endswith("— Overview") and cite.source.endswith("— Overview, page 3")
+
+
+def test_a_list_number_is_not_a_sentence():
+    answer = "Take these steps:\n1. Verify identity [1].\n2. Keep records. [2]"
+    assert split_sentences(answer) == ["Take these steps:\n1. Verify identity [1].", "2. Keep records. [2]"]
+
+
 def test_a_sentence_citing_several_passages_is_checked_against_all_of_them():
     scored = [_sc("§1", 1, "US banks file a currency report above $10,000."), _sc("§2", 2, "In India the limit is rupees ten lakh.")]
     both = "US banks file a currency report above $10,000 while in India the limit is rupees ten lakh [1][2]."

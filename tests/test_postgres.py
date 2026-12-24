@@ -132,7 +132,7 @@ def test_chunk_roundtrip(index, data_dir):
             assert (back.citation(), back.titled_text, back.page_end) == (c.citation(), c.titled_text, c.page_end)
 
 
-def test_merged_pdf_is_searchable_by_publication(index, tmp_path):
+def test_merged_pdf_is_searchable_by_publication(index, tmp_path, monkeypatch):
     """The compendium is three regulations in one file: "RBI" has to find RBI's rule, and
     renaming a publication in the manifest has to refresh the index."""
     import json
@@ -156,6 +156,10 @@ def test_merged_pdf_is_searchable_by_publication(index, tmp_path):
     hits = [c for c, _ in index.lexical("FATF", 50, SYSTEM)]
     assert hits and {c.doc_title for c in hits} == {"FATF Recommendations"}
     assert hits[0].page_offset == pages[0] and "FATF Recommendations" in hits[0].citation()
+    monkeypatch.setattr(settings, "data_dir", d)
+    listed = next(x for x in index.documents() if x["doc_id"] == "Compendium.pdf")
+    assert listed["publications"] == [{"title": names[0], "first_page": 1, "pages": pages[0]},
+                                      {"title": names[1], "first_page": pages[0] + 1, "pages": pages[1]}]
     assert index.sync(d).unchanged == ["Compendium.pdf"]
     manifest([names[0], "FATF Standards"])
     assert index.sync(d).updated == ["Compendium.pdf"]

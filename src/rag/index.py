@@ -30,6 +30,7 @@ class SearchIndex(Protocol):
     def version(self) -> str: ...
     def ping(self) -> bool: ...
     def matches_config(self) -> bool: ...
+    def documents(self) -> list[dict]: ...
 
 
 def build_local_index(chunks: list[Chunk]) -> None:
@@ -76,6 +77,21 @@ class LocalIndex:
 
     def version(self) -> str:
         return self._version
+
+    def documents(self) -> list[dict]:
+        """One entry per PDF, like PgIndex.documents()."""
+        from .ingest import doc_title, publication_list
+
+        docs: dict[str, dict] = {}
+        seen: dict[str, dict[tuple[int, str], int]] = {}
+        for c in self.bm25.chunks:
+            d = docs.setdefault(c.doc_id, {"doc_id": c.doc_id, "title": doc_title(c.doc_id), "version": None,
+                                           "allowed_roles": list(c.allowed_roles), "n_chunks": 0, "ingested_at": None})
+            d["n_chunks"] += 1
+            parts = seen.setdefault(c.doc_id, {})
+            key = (c.page_offset, c.doc_title)
+            parts[key] = max(parts.get(key, 0), c.page_end or c.page)
+        return [d | {"publications": publication_list(doc_id, seen[doc_id])} for doc_id, d in sorted(docs.items())]
 
     def _compute_version(self) -> str:
         h = hashlib.sha1(self.fingerprint.encode())

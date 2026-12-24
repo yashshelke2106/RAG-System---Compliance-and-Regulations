@@ -24,10 +24,17 @@ class Chunk:
         """Human-readable source tag, e.g. 'AML Policy §4.2, page 3' or
         'FFIEC ... Suspicious Activity Reporting — Overview, pages 61–62'. Pages are the
         publication's own, also when it was read from a merged PDF."""
-        sec = self.section if self.section.startswith("§") or not self.section[:1].isdigit() else f"§{self.section}"
+        sec = self.section_name
+        sec = f"§{sec}" if sec[:1].isdigit() else sec
         first, last = self.page - self.page_offset, (self.page_end or self.page) - self.page_offset
         pages = f"page {first}" if last <= first else f"pages {first}–{last}"
         return f"{self.doc_title} {sec}, {pages}"
+
+    @property
+    def section_name(self) -> str:
+        """The section, in full: `section` is cut at 80 characters, `heading` isn't."""
+        last = self.heading.rpartition(" › ")[2]
+        return last if len(self.section) == 80 and last.startswith(self.section) else self.section
 
     @property
     def titled_text(self) -> str:
@@ -57,6 +64,11 @@ class Citation:
     page: int            # in the PDF file, like Chunk.page
     snippet: str
     page_end: int = 0
+    title: str = ""      # the publication, without section and page
+    chapter: str = ""    # what a numbered section belongs to
+    page_offset: int = 0  # as in Chunk: page - page_offset is the publication's own page
+    quote: str = ""      # the sentence of the passage that matters most to the claim
+    quotes: list[str] = field(default_factory=list)   # all that carry it, in reading order
 
 
 @dataclass
@@ -88,6 +100,7 @@ class Answer:
     refusal_reason: str | None = None       # low_retrieval_score | model_insufficient | uncited
     request_id: str = ""
     citation_report: CitationReport | None = None
+    outline: list[list[dict[str, Any]]] = field(default_factory=list)   # citations.outline()
     usage: Usage = field(default_factory=Usage)
     latency_ms: dict[str, float] = field(default_factory=dict)
     guardrails: list[str] = field(default_factory=list)   # checks that fired (blocked or not)
@@ -101,6 +114,7 @@ class Answer:
             top_score=d.get("top_score", 0.0), refusal_reason=d.get("refusal_reason"),
             request_id=d.get("request_id", ""),
             citation_report=CitationReport(**d["citation_report"]) if d.get("citation_report") else None,
+            outline=d.get("outline", []),
             usage=Usage(**d.get("usage", {})), latency_ms=d.get("latency_ms", {}),
             guardrails=d.get("guardrails", []),
         )
@@ -115,6 +129,7 @@ class Answer:
             "top_score": self.top_score,
             "citations": [asdict(c) for c in self.citations],
             "citation_report": asdict(self.citation_report) if self.citation_report else None,
+            "outline": self.outline,
             "usage": asdict(self.usage),
             "latency_ms": self.latency_ms,
             "guardrails": self.guardrails,

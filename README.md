@@ -1,11 +1,15 @@
 # Compliance & Regulatory Q&A Assistant
 
-> A grounded, **citation-first** RAG service for regulated domains. It answers questions over compliance/regulatory PDFs with **verified citations** (*"RBI KYC Directions, 2025 §42, page 43"*), **refuses** when the answer isn't in the corpus, and enforces **role-based document access inside the database query**. It ships with Postgres + pgvector, a Redis cache and rate limiter, JWT/API-key auth, Prometheus metrics, an audit trail, Docker Compose, and CI that blocks merges on eval regressions.
+> A grounded, **citation-first** RAG service for regulated domains. It answers questions over compliance/regulatory PDFs with **verified citations** (*"RBI KYC Directions, 2025 §42, page 42"*), **refuses** when the answer isn't in the corpus, and enforces **role-based document access inside the database query**. It ships with Postgres + pgvector, a Redis cache and rate limiter, JWT/API-key auth, Prometheus metrics, an audit trail, Docker Compose, and CI that blocks merges on eval regressions.
 
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-180%20passing-2ecc9b)
+![Tests](https://img.shields.io/badge/tests-214%20passing-2ecc9b)
+
+![An answer about India's "Small Account" limits on the left, and on the right the page of the RBI Directions it came from, with the same words marked in yellow on both](docs/dashboard.png)
+
+*Every answer opens the page it came from, with the words it rests on marked. A question the documents don't answer gets a refusal that says why, and no yellow.*
 
 ---
 
@@ -37,14 +41,15 @@
 | Retrieval | dense (pgvector HNSW, cosine) + lexical (Postgres full-text, OR-query) → Reciprocal Rank Fusion → cross-encoder rerank. All of them read each passage together with its regulation and section title |
 | Access control | JWT `roles` claim or hashed API key → roles; `chunks.allowed_roles && $roles` inside both searches; denied users get the same refusal as an out-of-corpus question |
 | Guardrails | input: prompt-injection block, PII (Aadhaar, PAN, card w/ Luhn, phone, email, IFSC, account no.) redacted before retrieval, LLM, cache and logs; output: every figure must appear in the cited passages **in the same unit** (`$10,000` ≠ `$10,000,000`, 5 years ≠ 5 months, lakh/crore and number words understood), reversed duties blocked (`must` vs `must not`), prompt-leak block, PII redaction |
+| Interface | the page at `/` shows an answer next to the cited page of the PDF and marks the words it rests on; underlines sentences that their source barely matches; explains each refusal in plain words. Works on phones, by keyboard and in dark mode. No framework and no build step; a strict content-security policy, and no text from a document or the model is ever read as HTML |
 | Grounding | 3 refusal gates; per-sentence citation check (invalid / uncited / unsupported / contradicted); passages marked as untrusted in the prompt |
-| Generation | `LLM_BACKEND=auto`: Claude if `ANTHROPIC_API_KEY` is set, else OpenAI (default `gpt-5.4-mini`), else local Flan-T5. The OpenAI adapter handles reasoning models (`max_completion_tokens`, `reasoning_effort`, unsupported-param retry, empty-output recovery); timeout plus exponential-backoff retries on 429/5xx; 503 on failure (no silent downgrade) |
+| Generation | `LLM_BACKEND=auto`: Claude if `ANTHROPIC_API_KEY` is set, else OpenAI (default `gpt-5.4-mini`), else local Flan-T5. The OpenAI adapter handles reasoning models (`max_completion_tokens`, `reasoning_effort`, unsupported-param retry, empty-output recovery); timeout plus exponential-backoff retries where they can help (rate limit, 5xx, no connection). A failed call returns 503 and says what to do (no credit, wrong key, unknown model, no connection, overload); no silent downgrade |
 | Caching | Redis, keyed by question + **roles** + **index version** + model + **answer config** (prompt, thresholds, guardrail settings); ingesting a new doc version or changing an ACL invalidates the cache automatically |
 | Rate limiting | per user per minute in Redis, `429` + `Retry-After`; fails open if Redis is down (configurable) |
 | Ingestion | SHA-256 per PDF plus a fingerprint of the chunking and embedding settings: both unchanged → skip, changed → replace in one transaction (version + 1), ACL-only change → roles update, `--prune` removes deleted docs |
 | Observability | JSON logs with a server-generated request ID (a caller's `X-Request-ID` is kept separately for correlation), Prometheus histograms/counters (stage latency, tokens, cost, cache, refusals, citation status), `audit_log` table with the answer, cited snippets, guardrails fired and app/index/prompt versions (fails closed in prod), `/admin/stats` p50/p95 |
 | Operations | `/health` (liveness), `/ready` (config, DB, index, Redis, generator), `APP_ENV=prod` fails fast on missing secrets and rejects demo keys |
-| Quality gate | CI runs lint, unit tests, Postgres integration tests, a Docker build, and a model-backed eval on both stores that fails the build on regression or any ACL leak |
+| Quality gate | CI runs lint, unit tests, Postgres integration tests, the page in a real browser, a Docker build, and a model-backed eval on both stores that fails the build on regression or any ACL leak |
 
 ---
 
@@ -144,6 +149,7 @@ Both full runs found faults in the checks, not only in the answers:
 - **Small question sets, drafted with an AI assistant** from the source text, as were the reference answers and the 16 graded in advance. No compliance expert has reviewed them. With 36 held-out questions, one question is 2.8 points.
 - **Search misses part of the evidence for 7 of the 36 held-out questions.** The embedding and reranking models are small and don't connect everyday words with legal ones. Rewriting the question in regulatory terms, or a stronger embedding model, is the next thing to try.
 - **The duty-reversal check misses a third of the reversals.** It is rule-based and models paraphrase. Treat it as a safety net, not a guarantee.
+- **A mark shows where to look; it isn't proof.** The marked words are the sentences of the cited passage that share the most words with the answer. In 284 citations from real answers, all were found on their page. Whether the rule really says what the answer says is still the reader's call.
 - **Conditions aren't checked.** If the source gives 30 days in one case and 60 in another, an answer that swaps them passes. Paragraph numbers mentioned in the text of an answer aren't checked either, only its `[n]` citations.
 - **`REFUSAL_THRESHOLD` stays at 0.15** although the sweep suggests 0.65. On the tuning set 0.65 costs nothing; on the held-out questions it would refuse three correct answers.
 - **The FFIEC manual is the 2014 edition**, so US answers may be out of date.
@@ -159,7 +165,7 @@ Both full runs found faults in the checks, not only in the answers:
 ```bash
 cp .env.example .env              # set JWT_SECRET, and ANTHROPIC_API_KEY or OPENAI_API_KEY
 docker compose up --build         # db, redis, ingest (one-shot), api
-open http://localhost:8000        # dashboard;  /docs for OpenAPI
+open http://localhost:8000        # the page above;  /docs for OpenAPI
 ```
 
 On first start, the `ingest` service downloads the corpus into `data/raw/` (`scripts/download_corpus.py`). To add documents, drop new or updated PDFs into `data/raw/` and run `docker compose run --rm ingest`. Only changed files are re-embedded.
@@ -196,12 +202,14 @@ curl -s localhost:8000/v1/query -H "Authorization: Bearer $TOKEN" -H "Content-Ty
      -d '{"question":"How does the Adam optimizer adapt the learning rate?"}'
 ```
 
-Response: `answer`, `refused` and `refusal_reason`, `citations[]` (doc, §section, page, and the part of the passage the answer rests on), `citation_report` (`verified`/`partial`/`uncited`, plus offending sentences), `usage` (model, tokens, cost), `latency_ms` per stage, `request_id`.
+Response: `answer`, `refused` and `refusal_reason`, `citations[]` (doc, §section, page, and in `quotes` the sentences the answer rests on), `outline` (the answer sentence by sentence, each with its sources and how well they match), `citation_report` (`verified`/`partial`/`uncited`, plus offending sentences), `usage` (model, tokens, cost), `latency_ms` per stage, `request_id`. An answer that a check withholds is written to the audit log only; no part of it is returned.
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
 | `POST /v1/query` | user / service | grounded answer |
-| `GET /v1/documents` | user / service | documents the caller is allowed to see (with version) |
+| `GET /v1/documents` | user / service | documents the caller is allowed to see, and the publications inside them |
+| `GET /v1/pages/{doc_id}/{page}` | user / service | a page as an image; `404` if the caller may not read the document, the same as if it didn't exist |
+| `POST /v1/locate` | user / service | where quoted sentences stand on their page, as boxes |
 | `GET /admin/stats` | `admin` role | p50/p95 per stage, refusals by reason, tokens, cost, citation mix |
 | `GET /metrics` | `METRICS_TOKEN` if set | Prometheus scrape |
 | `GET /health`, `/ready` | none | liveness / readiness |
@@ -244,11 +252,13 @@ Results from the latest run are in [Results](#results). `scripts/label_gold.py` 
 ## Tests
 
 ```bash
-pytest -q                                                    # 170 unit tests, no models, no services
+pytest -q                                                    # 198 unit tests, no models, no services
 TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 10 Postgres + pgvector tests
+pip install playwright && playwright install chromium        # once, then:
+pytest -q tests/test_web.py                                  # 6 tests of the page in a real browser
 ```
 
-Coverage includes auth (expired and wrong-audience JWTs, demo keys in prod), 401/403/422/429/503 paths, ACL in SQL and in memory, cache isolation by role/index version/model, Redis-down fail-open, retry and backoff classification, prompt-injection framing, incremental ingest (skip / replace / ACL change / prune), audit log, citation verification, all refusal gates, and the eval gate.
+Coverage includes auth (expired and wrong-audience JWTs, demo keys in prod), 401/403/422/429/503 paths, ACL in SQL and in memory, cache isolation by role/index version/model, Redis-down fail-open, retry and backoff classification, prompt-injection framing, incremental ingest (skip / replace / ACL change / prune), audit log, citation verification, all refusal gates, page images and marks (including who may see them), and the eval gate.
 
 ---
 
@@ -265,6 +275,7 @@ Still needed before real users (deployment-specific):
 - **Load testing:** set `WEB_CONCURRENCY` and pool sizes from measured p95. Each worker holds its own embedding and reranker models (~300MB).
 - **Prompt-injection detection is regex-based.** It blocks 10/10 on the set it was tuned on but only 1/10 on held-out attacks. The real defenses are structural: roles come from auth, not from the prompt; the ACL is in SQL; the retrieval gate refuses off-corpus requests; and citation and numeric checks run on the output. An ML classifier is the next step for the input filter.
 - **Citation support:** the check is lexical. An NLI or LLM-judge check catches paraphrase and negation errors it misses.
+- **Licences:** PyMuPDF, which reads the PDFs and draws the cited pages, is AGPL-3.0 or commercial. Leave it out and set `PDF_EXTRACTOR=pypdf`, and everything still works, except that the quoted words are shown instead of the PDF page.
 - **pgvector filtered search:** with a restrictive ACL over a large table, HNSW can return fewer than k rows. On pgvector ≥ 0.8, enable `hnsw.iterative_scan`.
 
 ---
@@ -307,7 +318,8 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   ├── access.py              # Principal, RBAC, hashed API keys, JWT
 │   ├── cache.py               # Redis answer cache + rate limiter (with fallbacks)
 │   ├── llm.py                 # generator adapter, retries, prompt hardening, cost
-│   ├── citations.py           # citation building + verification
+│   ├── citations.py           # citation building + verification, sentence by sentence
+│   ├── pages.py               # the cited page as an image, and where the quoted words are on it
 │   ├── guardrails.py          # injection / PII / numeric-grounding / prompt-leak checks
 │   ├── quantities.py          # figures with units: separators, lakh/crore, number words, currencies
 │   ├── polarity.py            # must / must not / may reversals against the cited clause
@@ -315,8 +327,8 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   ├── telemetry.py           # JSON logging, request-id context, Prometheus metrics
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
 ├── eval/                      # eval_set.json, metrics.py, evaluate.py, judge.py, gate.py, thresholds.json
-├── web/index.html             # dashboard
-└── tests/                     # 170 unit + 10 Postgres integration tests; fixtures/sample_pdfs
+├── web/                       # the page at "/": index.html, app.css, app.js; fonts/ (Anek Latin, SIL Open Font License)
+└── tests/                     # 198 unit, 10 Postgres and 6 browser tests; fixtures/sample_pdfs
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.
