@@ -128,7 +128,7 @@ What made the difference, on the tuning set:
 
 Reranking is what fills the passages with the right evidence, at about 1 s per query on a laptop CPU.
 
-The Postgres store, which Docker Compose runs, gained as well. In CI (49 questions, without the RBI part) Recall@5 went from 0.939 to 0.980, and on FAISS + BM25 from 0.918 to 0.980.
+The Postgres store, which Docker Compose runs, gained as well. In CI (49 questions, without the RBI part) Recall@5 went from 0.939 to 0.980 in v0.5, and complete evidence from 0.80 to 0.92 in v0.8. On FAISS + BM25 complete evidence went from 0.84 to 0.96 in v0.8, and Recall@5 slipped by one question, from 0.980 to 0.959.
 
 <details><summary>Chunk size: 900 characters keeps the best recall, but the differences are one or two questions</summary>
 
