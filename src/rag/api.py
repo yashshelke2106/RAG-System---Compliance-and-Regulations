@@ -9,6 +9,7 @@ Auth (either):
 
 Endpoints
   POST /v1/query      grounded answer, citations, citation report, usage, latency
+  GET  /v1/modes      whether this server can write answers, or only show passages
   GET  /v1/documents  documents visible to the caller
   GET  /v1/pages/{doc_id}/{page}   a page of one of them, as an image
   POST /v1/locate     where quoted sentences stand on their page
@@ -27,7 +28,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Security
 from fastapi.middleware.cors import CORSMiddleware
@@ -41,9 +42,9 @@ from . import __version__, pages
 from .access import Principal, TokenError, UserDirectory, can_access, principal_from_jwt
 from .cache import AnswerCache, RateLimiter, get_redis
 from .config import settings
-from .llm import GenerationError, get_generator, model_name, resolve_backend, what_to_do
+from .llm import GenerationError, get_generator, model_name, resolve_backend, what_to_do, writer
 from .observability import AuditError, summarize
-from .pipeline import RAGPipeline
+from .pipeline import MODES, RAGPipeline
 from .telemetry import HTTP, RATE_LIMITED, REGISTRY, client_request_id_var, request_id_var, setup_logging
 
 log = logging.getLogger("crag.api")
@@ -139,7 +140,8 @@ async def lifespan(_app: FastAPI):
     try:
         t = time.perf_counter()
         get_pipeline().retriever.warm_up()
-        get_generator()          # importing the client library takes seconds too; this sends no request
+        if writer():
+            get_generator()      # importing the client library takes seconds too; this sends no request
         log.info("models loaded in %.1f s", time.perf_counter() - t)
     except HTTPException as e:
         log.warning("pipeline not ready at startup: %s", e.detail)
@@ -210,6 +212,8 @@ async def _unhandled(_request: Request, exc: Exception):
 class QueryRequest(BaseModel):
     question: str = Field(..., min_length=3, max_length=1000, examples=["What triggers enhanced due diligence?"])
     top_k: int | None = Field(default=None, ge=1, le=20)
+    mode: Literal["answer", "passages"] = Field(
+        default="answer", description="passages: only the closest passages, without a language model")
 
 
 # ---- routes ------------------------------------------------------------------------
@@ -265,7 +269,7 @@ def ready() -> JSONResponse:
         except Exception:  # noqa: BLE001
             checks["redis"] = False
     try:
-        checks["generator"] = f"{resolve_backend()}:{model_name()}"
+        checks["generator"] = f"{resolve_backend()}:{model_name()}" if writer() else "none: passages only"
     except ValueError:
         checks["generator"] = False
     ok = all(v for v in checks.values())
@@ -275,7 +279,15 @@ def ready() -> JSONResponse:
 @app.post("/v1/query")
 def query(req: QueryRequest, principal: Principal = Depends(rate_limited_principal),
           pipeline: RAGPipeline = Depends(get_pipeline)) -> dict:
-    return pipeline.answer(req.question, top_k=req.top_k, principal=principal).to_dict()
+    return pipeline.answer(req.question, top_k=req.top_k, principal=principal, mode=req.mode).to_dict()
+
+
+@app.get("/v1/modes")
+def modes(_: Principal = Depends(current_principal)) -> dict:
+    """What a question can get here, and for a written answer, who will read the question."""
+    name = writer()
+    return {"modes": list(MODES) if name else ["passages"], "writer": name,
+            "uses_credit": bool(name) and resolve_backend() != "local"}
 
 
 # Backwards-compatible alias for v0.1/v0.2 clients and the dashboard.

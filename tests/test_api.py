@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from src.rag import api
+from src.rag import api, llm
 from src.rag import pipeline as pipeline_mod
 from src.rag.access import mint_jwt
 from src.rag.cache import RateLimiter
@@ -71,6 +71,30 @@ def test_rate_limit_429(client):
 _ONE = RateLimiter(client=None, per_minute=1)
 
 
+def test_passages_only_and_what_the_server_can_do(client, monkeypatch):
+    aml = {"X-API-Key": "demo-aml-key"}
+    monkeypatch.setattr(settings, "llm_backend", "auto")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "not-a-real-key")
+    assert client.get("/v1/modes").status_code == 401
+    assert client.get("/v1/modes", headers=aml).json() == {
+        "modes": ["answer", "passages"], "writer": "OpenAI", "uses_credit": True}
+    monkeypatch.delenv("OPENAI_API_KEY")
+    assert client.get("/v1/modes", headers=aml).json() == {"modes": ["passages"], "writer": None, "uses_credit": False}
+    body = {"question": "Who is a politically exposed person?", "mode": "passages"}
+    got = client.post("/v1/query", json=body, headers=aml).json()
+    assert got["answer"] == "" and got["citations"][0]["quotes"] == [AML.text]
+    assert client.post("/v1/query", json=body | {"mode": "summary"}, headers=aml).status_code == 422
+
+
+def test_a_written_answer_without_a_model_says_what_to_set(client, monkeypatch):
+    monkeypatch.setattr(pipeline_mod, "generate", llm.generate)
+    monkeypatch.setattr(llm, "_instance", None)
+    monkeypatch.setattr(settings, "llm_backend", "none")
+    r = _q(client, {"X-API-Key": "demo-aml-key"})
+    assert r.status_code == 503 and "can still show the passages" in r.json()["detail"]
+
+
 def test_generation_failure_is_503(client, monkeypatch):
     def boom(q, s):
         raise GenerationError("upstream down")
@@ -138,5 +162,6 @@ def test_models_load_at_startup_not_on_the_first_question(logger, monkeypatch, f
                 raise OSError("model download failed")
     monkeypatch.setitem(api._state, "pipeline", RAGPipeline(Retriever(), logger))
     monkeypatch.setattr(api, "get_generator", lambda: calls.append(2))
+    monkeypatch.setattr(api, "writer", lambda: "OpenAI")
     with TestClient(api.app) as c:              # runs the start-up code
         assert calls == ([1] if fails else [1, 2]) and c.get("/health").status_code == 200

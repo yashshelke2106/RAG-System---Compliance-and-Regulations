@@ -96,7 +96,7 @@ class Settings:
     cors_origins: str = os.environ.get("CORS_ORIGINS", "")   # comma-separated; empty = none
 
     # Generation backend: "auto" (anthropic if ANTHROPIC_API_KEY, else openai if
-    # OPENAI_API_KEY, else local Flan-T5), or force "local" / "anthropic" / "openai"
+    # OPENAI_API_KEY, else no written answers), or force "local" / "anthropic" / "openai" / "none"
     llm_backend: str = os.environ.get("LLM_BACKEND", "auto")
     llm_timeout_s: float = _float("LLM_TIMEOUT_S", 30.0)
     llm_max_retries: int = _int("LLM_MAX_RETRIES", 3)

@@ -20,7 +20,9 @@ every retrieved source attached as if it were grounded.
 """
 from __future__ import annotations
 
+import itertools
 import re
+from collections.abc import Callable
 
 from .config import settings
 from .polarity import duty_conflict, stem
@@ -64,12 +66,15 @@ def excerpt(text: str, claim: str, width: int = 320) -> str:
     return ("… " if start else "") + piece
 
 
+_PART_RE = re.compile(r"(?<=[.;:])\s+(?:(?:and|or)\s+(?=\())?")          # "...; and (d) conduct"
+_ITEM_RE = re.compile(r"\(?[a-z0-9]{1,4}[).]\s|[-•*◦]\s", re.I)              # "(a) ", "ii) ", "3. ", "• "
+
+
 def key_sentences(text: str, claim: str, most: int = 5) -> list[str]:
     """The fewest sentences of a passage that together carry a claim, the most important
     first. A client can mark them in the excerpt or on the page itself (pages.py)."""
     left = whole = _content_words(claim)
-    split = re.split(r"(?<=[.;:])\s+(?:(?:and|or)\s+(?=\())?", " ".join(text.split()))    # "...; and (d) conduct"
-    parts = [(p, _content_words(p)) for p in split if p]
+    parts = [(p, _content_words(p)) for p in _PART_RE.split(" ".join(text.split())) if p]
 
     def adds(words: set[str]) -> int:
         return sum(3 if w[0].isdigit() else 1 for w in left & words)
@@ -155,6 +160,37 @@ def build_citations(scored: list[ScoredChunk], answer: str = "") -> list[Citatio
                 quotes=sorted(keys, key=" ".join(c.text.split()).index),
             )
         )
+    return cites
+
+
+def passage_citations(question: str, scored: list[ScoredChunk], relevance: Callable[[str, list[str]], list[float]],
+                      most: int = 2) -> list[Citation]:
+    """The passages found for a question when no answer is written. Each quotes the sentences
+    closest to the question, as judged by `relevance` (the reranker); there is no claim to
+    compare them with. A sentence that announces a list brings its items along."""
+    split: list[list[str]] = []
+    for sc in scored:
+        parts: list[str] = []
+        for p in filter(None, _PART_RE.split(" ".join(sc.chunk.text.split()))):
+            if parts and len(_content_words(parts[-1])) < 3:             # "42." and "Yes." belong to what follows
+                parts[-1] += f" {p}"
+            else:
+                parts.append(p)
+        split.append(parts)
+    ratings = iter(relevance(question, [p for parts in split for p in parts]))        # in one go, for speed
+    cites = build_citations(scored)
+    for cite, sc, parts in zip(cites, scored, split):
+        rated = list(itertools.islice(ratings, len(parts)))
+        best = sorted(range(len(parts)), key=rated.__getitem__, reverse=True)[:most]
+        picked = set(best)
+        for i in best:
+            if parts[i].endswith(":"):
+                for n in range(i + 1, min(i + 5, len(parts))):
+                    if not _ITEM_RE.match(parts[n]):
+                        break
+                    picked.add(n)
+        cite.quote, cite.quotes = parts[best[0]], [parts[i] for i in sorted(picked)]
+        cite.snippet = excerpt(sc.chunk.text, cite.quote)
     return cites
 
 

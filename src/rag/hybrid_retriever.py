@@ -56,6 +56,10 @@ class HybridRetriever:
         found = self.index.dense("customer due diligence", 1, SYSTEM)
         self.reranker.rerank("customer due diligence", [c for c, _ in found], top_k=1)
 
+    def relevance(self, question: str, texts: list[str]) -> list[float]:
+        """How well each text answers the question; only the order means anything."""
+        return self.reranker.scores(question, texts)
+
     def retrieve(
         self,
         query: str,

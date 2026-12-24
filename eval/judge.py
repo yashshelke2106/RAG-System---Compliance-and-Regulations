@@ -84,7 +84,7 @@ class Judge:
     def __init__(self, generator=None) -> None:
         if generator is None:
             backend = resolve_backend()
-            if backend == "local":
+            if backend not in JUDGE_MODELS:
                 raise RuntimeError("the judge needs an API model: set OPENAI_API_KEY or ANTHROPIC_API_KEY")
             model = os.environ.get("JUDGE_MODEL") or JUDGE_MODELS[backend]
             generator = {"openai": OpenAIGenerator, "anthropic": AnthropicGenerator}[backend](model)

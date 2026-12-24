@@ -4,7 +4,9 @@ Backends (LLM_BACKEND):
   * auto      - (default) anthropic if ANTHROPIC_API_KEY is set, else openai if
                 OPENAI_API_KEY is set, else local. With both keys set, force one
                 with LLM_BACKEND=openai or LLM_BACKEND=anthropic.
-  * local     - Flan-T5 via transformers (CPU, no key). Cost = 0. Demo quality.
+  * none      - no answers, only the passages found (what "auto" means without a key).
+  * local     - Flan-T5 via transformers (CPU, no key), only if asked for: it reads just
+                the first passages, and its answers are weak.
   * anthropic - Claude via the `anthropic` SDK.
   * openai    - OpenAI chat completions via the `openai` SDK.
 
@@ -74,6 +76,8 @@ class GenerationError(RuntimeError):
 WHAT_TO_DO = {
     "credit": "{name} turned this down: the account has no credit left, or it reached a spending limit. Nothing is "
               "wrong with the question. Add credit or raise the limit at {billing}, then ask again.",
+    "none": "This server has no language model set up, so it can't write answers. It can still show the passages. "
+            "To get written answers, put OPENAI_API_KEY or ANTHROPIC_API_KEY in .env and restart the app.",
     "key": "{name} needs a valid API key, and the one in .env is missing, wrong or switched off. "
            "Create one at {keys}, put it in .env and restart the app.",
     "model": "{name} doesn't offer the model {model} to this API key. Check LLM_MODEL in .env, then restart the app.",
@@ -81,10 +85,10 @@ WHAT_TO_DO = {
     "busy": "{name} is overloaded, or it got too many requests at once. Wait a minute, then ask again.",
     "unavailable": "The answer generator is temporarily unavailable. Please retry.",
 }
-_PROVIDERS = {       # backend -> name, where to add credit, where to create a key
+_PROVIDERS = {       # backend -> name, where to add credit, where to create a key, which variable holds it
     "openai": ("OpenAI", "https://platform.openai.com/settings/organization/billing",
-               "https://platform.openai.com/settings/organization/api-keys"),
-    "anthropic": ("Anthropic", "the Claude Console", "the Claude Console"),
+               "https://platform.openai.com/settings/organization/api-keys", "OPENAI_API_KEY"),
+    "anthropic": ("Anthropic", "the Claude Console", "the Claude Console", "ANTHROPIC_API_KEY"),
 }
 
 DEFAULT_MODELS = {
@@ -278,14 +282,24 @@ def resolve_backend(name: str | None = None) -> str:
             return "anthropic"
         if os.environ.get("OPENAI_API_KEY"):
             return "openai"
-        return "local"
-    if name not in _BACKENDS:
-        raise ValueError(f"Unknown LLM_BACKEND={name!r}; choose auto or one of {list(_BACKENDS)}")
+        return "none"
+    if name not in (*_BACKENDS, "none"):
+        raise ValueError(f"Unknown LLM_BACKEND={name!r}; choose auto, none or one of {list(_BACKENDS)}")
     return name
 
 
+def writer() -> str | None:
+    """Who writes the answers, for people; None if only passages can be shown. A key that is set
+    can still turn out to be wrong: that shows when it is used."""
+    backend = resolve_backend()
+    if backend == "local":
+        return "A small model on this server"
+    name, _, _, variable = _PROVIDERS.get(backend, (None, "", "", ""))
+    return name if os.environ.get(variable) else None
+
+
 def _default_model(backend: str) -> str:
-    return settings.generator_model if backend == "local" else DEFAULT_MODELS[backend]
+    return settings.generator_model if backend == "local" else DEFAULT_MODELS.get(backend, "none")
 
 
 def model_name() -> str:
@@ -297,6 +311,8 @@ def get_generator() -> Generator:
     global _instance
     if _instance is None:
         backend = resolve_backend()
+        if backend == "none":
+            raise GenerationError("no language model is set up", "none")
         _instance = _BACKENDS[backend](settings.llm_model or _default_model(backend))
         log.info("generator ready: %s (%s)", _instance.model, backend)
     return _instance
@@ -328,7 +344,7 @@ def failure_reason(e: Exception) -> str:
 
 
 def what_to_do(reason: str) -> str:
-    name, billing, keys = _PROVIDERS.get(resolve_backend(), ("The model", "", ""))
+    name, billing, keys, _ = _PROVIDERS.get(resolve_backend(), ("The model", "", "", ""))
     return WHAT_TO_DO[reason].format(name=name, billing=billing, keys=keys, model=model_name())
 
 
@@ -352,6 +368,8 @@ def with_retries(fn, *, retries: int | None = None, base_delay: float = 0.5, sle
 def generate(question: str, scored: list[ScoredChunk]) -> GenerationResult:
     try:
         gen = get_generator()
+    except GenerationError:
+        raise
     except Exception as e:  # noqa: BLE001
         raise GenerationError(f"the generator can't start: {e}", "key" if "api_key" in str(e) else "unavailable") from e
     prompt = build_prompt(question, scored)

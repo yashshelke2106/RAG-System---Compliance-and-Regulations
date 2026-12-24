@@ -4,7 +4,7 @@ import pytest
 from src.rag import pipeline as pipeline_mod
 from src.rag.access import Principal
 from src.rag.cache import AnswerCache, RateLimiter, cache_key
-from src.rag.llm import GenerationError, build_prompt, is_transient, resolve_backend, with_retries
+from src.rag.llm import GenerationError, build_prompt, is_transient, resolve_backend, with_retries, writer
 from src.rag.pipeline import RAGPipeline
 from src.rag.schemas import Chunk, ScoredChunk
 from tests.conftest import FakeRetriever, fake_gen
@@ -91,9 +91,9 @@ def test_prompt_marks_passages_untrusted():
 def test_auto_backend(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    assert resolve_backend("auto") == "local"
+    assert resolve_backend("auto") == "none" and writer() is None
     monkeypatch.setenv("OPENAI_API_KEY", "x")
-    assert resolve_backend("auto") == "openai"
+    assert resolve_backend("auto") == "openai" and writer() == "OpenAI"
     monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
     assert resolve_backend("auto") == "anthropic"
 
@@ -138,3 +138,12 @@ def test_small_model_loses_passages_not_the_question(monkeypatch):
     scored = [ScoredChunk(Chunk(str(i), f"passage {i} " + "x" * 600, "d.pdf", "D", "§1", 1), 0.9) for i in range(8)]
     prompt = llm.generate("What is due?", scored)
     assert "QUESTION: What is due?" in prompt and "passage 0" in prompt and "passage 7" not in prompt
+
+
+def test_an_answer_and_the_passages_are_cached_apart(logger, monkeypatch):
+    monkeypatch.setattr(pipeline_mod, "generate", fake_gen("EDD is required for a Politically Exposed Person [1]."))
+    p = RAGPipeline(FakeRetriever(), logger, cache=AnswerCache(client=fakeredis.FakeRedis(), ttl_s=60))
+    replies = [p.answer("Who needs EDD?", mode=m) for m in ("passages", "answer", "passages", "answer")]
+    assert [r.mode for r in replies] == ["passages", "answer", "passages", "answer"]
+    assert [bool(r.answer) for r in replies] == [False, True, False, True]
+    assert [r["cache_hit"] for r in logger.read()] == [False, False, True, True]

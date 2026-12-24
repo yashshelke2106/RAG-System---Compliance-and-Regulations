@@ -28,14 +28,13 @@ class CrossEncoderReranker:
             self._ce = CrossEncoder(self.model_name)
         return self._ce
 
+    def scores(self, query: str, texts: list[str]) -> list[float]:
+        return [float(s) for s in self._get().predict([(query, t) for t in texts])] if texts else []
+
     def rerank(self, query: str, chunks: list[Chunk], top_k: int) -> list[ScoredChunk]:
-        if not chunks:
-            return []
-        ce = self._get()
-        pairs = [(query, c.titled_text) for c in chunks]
-        raw_scores = ce.predict(pairs)
+        raw_scores = self.scores(query, [c.titled_text for c in chunks])
         scored = [
-            ScoredChunk(chunk=c, score=_sigmoid(float(s)), debug={"raw": float(s)})
+            ScoredChunk(chunk=c, score=_sigmoid(s), debug={"raw": s})
             for c, s in zip(chunks, raw_scores)
         ]
         scored.sort(key=lambda sc: sc.score, reverse=True)

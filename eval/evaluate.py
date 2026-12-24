@@ -62,6 +62,7 @@ from eval.metrics import (  # noqa: E402
 from src.rag.access import SYSTEM, Principal  # noqa: E402
 from src.rag.config import settings  # noqa: E402
 from src.rag.hybrid_retriever import MODES, HybridRetriever  # noqa: E402
+from src.rag.llm import what_to_do, writer  # noqa: E402
 from src.rag.observability import QueryLogger  # noqa: E402
 from src.rag.pipeline import RAGPipeline  # noqa: E402
 
@@ -479,6 +480,8 @@ def main() -> None:
                     help="also score the held-out questions. Do it once a change is final, not to choose one")
     ap.add_argument("--sweep-sizes", default="", help="e.g. 300:50,900:150 (size:overlap, characters)")
     args = ap.parse_args()
+    if not args.retrieval_only and not writer():
+        ap.error(f"{what_to_do('none')} Without one, use --retrieval-only.")
 
     OUT.mkdir(parents=True, exist_ok=True)
     log_path = OUT / "eval_queries.jsonl"

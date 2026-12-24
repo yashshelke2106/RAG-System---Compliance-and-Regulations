@@ -2,6 +2,7 @@
 
     python -m src.rag.cli build
     python -m src.rag.cli ask "What triggers enhanced due diligence?"
+    python -m src.rag.cli ask --passages "What triggers enhanced due diligence?"    # no key needed
 """
 from __future__ import annotations
 
@@ -77,21 +78,28 @@ def ask(
     question: str,
     top_k: int = typer.Option(None, help="Passages to rerank."),
     role: list[str] = typer.Option(None, help="Ask as these roles (default: admin, sees all)."),
+    passages: bool = typer.Option(False, help="Only show the closest passages: no language model, no key."),
 ) -> None:
     """Ask a question against the built corpus."""
     from .access import SYSTEM, Principal
+    from .llm import GenerationError, what_to_do
     from .pipeline import RAGPipeline
 
     principal = Principal("cli", frozenset(role)) if role else SYSTEM
     pipeline = RAGPipeline()
-    ans = pipeline.answer(question, top_k=top_k, principal=principal)
+    try:
+        ans = pipeline.answer(question, top_k=top_k, principal=principal, mode="passages" if passages else "answer")
+    except GenerationError as e:
+        console.print(f"[red]{what_to_do(e.reason)}[/red]\nAdd --passages to see the passages found instead.")
+        raise typer.Exit(1) from e
 
-    style = "yellow" if ans.refused else "green"
-    title = f"Answer (top_score={ans.top_score:.3f}"
-    title += f", refused: {ans.refusal_reason})" if ans.refused else f", citations: {ans.citation_report.status})"
-    console.print(Panel(ans.answer, title=title, border_style=style))
+    if ans.refused or not passages:
+        style = "yellow" if ans.refused else "green"
+        title = f"Answer (top_score={ans.top_score:.3f}"
+        title += f", refused: {ans.refusal_reason})" if ans.refused else f", citations: {ans.citation_report.status})"
+        console.print(Panel(ans.answer, title=title, border_style=style))
     if ans.citations:
-        console.print("[bold]Sources:[/bold]")
+        console.print("[bold]Closest passages:[/bold]" if passages else "[bold]Sources:[/bold]")
         for c in ans.citations:
             console.print(f"  {c.marker} {c.source}")
             console.print(f"      [dim]{c.snippet}[/dim]")
