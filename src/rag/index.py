@@ -12,12 +12,14 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections.abc import Mapping
 from functools import partial
 from typing import Protocol
 
 from .access import Principal, can_access
 from .config import settings
 from .schemas import Chunk
+from .wording import DocumentWords
 
 log = logging.getLogger(__name__)
 _META = "index_meta.json"
@@ -26,11 +28,17 @@ _META = "index_meta.json"
 class SearchIndex(Protocol):
     def dense(self, query: str, top_k: int, principal: Principal | None) -> list[tuple[Chunk, float]]: ...
     def lexical(self, query: str, top_k: int, principal: Principal | None) -> list[tuple[Chunk, float]]: ...
+    def following(self, chunks: list[Chunk], principal: Principal | None) -> dict[str, Chunk]: ...
+    def words(self, principal: Principal | None) -> Mapping[str, int]: ...
     def n_chunks(self) -> int: ...
     def version(self) -> str: ...
     def ping(self) -> bool: ...
     def matches_config(self) -> bool: ...
     def documents(self) -> list[dict]: ...
+
+
+def same_section(a: Chunk, b: Chunk) -> bool:
+    return (a.doc_id, a.section, a.heading) == (b.doc_id, b.section, b.heading)
 
 
 def build_local_index(chunks: list[Chunk]) -> None:
@@ -60,12 +68,26 @@ class LocalIndex:
                 log.warning("the local index was built with other chunking or embedding settings (or an older "
                             "version); rebuild it with `python -m src.rag.cli build`")
         self._version = self._compute_version()
+        self._place = {c.chunk_id: i for i, c in enumerate(self.bm25.chunks)}
+        self._words = DocumentWords.of(self.bm25.chunks)
 
     def dense(self, query, top_k, principal):
         return self.faiss.search(query, top_k, allow=partial(can_access, principal))
 
     def lexical(self, query, top_k, principal):
         return self.bm25.search(query, top_k, allow=partial(can_access, principal))
+
+    def following(self, chunks, principal):
+        """chunk_id -> the passage after it, where the same section goes on."""
+        found = {}
+        for c in chunks:
+            after = self.bm25.chunks[self._place[c.chunk_id] + 1:][:1]
+            if after and same_section(c, after[0]) and can_access(principal, after[0]):
+                found[c.chunk_id] = after[0]
+        return found
+
+    def words(self, principal):
+        return self._words.for_reader(principal)
 
     def n_chunks(self) -> int:
         return len(self.bm25.chunks)

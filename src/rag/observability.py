@@ -133,6 +133,7 @@ def build_record(answer, principal, retrieved_ids: list[str], cache_hit: bool = 
         "roles": sorted(principal.roles) if principal else [],
         "question": answer.question if settings.log_question_text else None,
         "mode": answer.mode,
+        "searched_also": answer.searched_also,
         "answer": answer.answer if keep_answer else None,
         # What the model wrote when an output check stopped it (PII-redacted).
         "withheld_answer": answer.withheld_answer if keep_answer else None,

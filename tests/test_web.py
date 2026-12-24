@@ -23,6 +23,7 @@ from src.rag.llm import GenerationError, GenerationResult
 from src.rag.observability import QueryLogger
 from src.rag.pipeline import RAGPipeline
 from src.rag.schemas import ScoredChunk, Usage
+from src.rag.wording import legal_terms
 
 pytest.importorskip("pymupdf")
 playwright = pytest.importorskip("playwright.sync_api")
@@ -30,6 +31,7 @@ playwright = pytest.importorskip("playwright.sync_api")
 PDFS = ROOT / "tests" / "fixtures" / "sample_pdfs"
 ACL = {"default": ["*"], "AML-Policy.pdf": ["aml_analyst"], "Data-Retention-Privacy-Policy.pdf": ["privacy_officer"]}
 EDD, RECORDS = "Who approves EDD, and who is a beneficial owner?", "How long are records kept?"
+OWNER = "Who is the real owner of a company?"
 NO_CREDIT = "What is asked when the account is empty?"
 # question -> (words of the passages the search finds, what the model writes)
 SCRIPT = {
@@ -37,6 +39,7 @@ SCRIPT = {
           "The firm must obtain senior management approval before onboarding [1]. "
           "A **beneficial owner** ultimately owns or controls 25 percent or more of a legal entity customer [2]."),
     RECORDS: (["minimum of five years"], "CDD and EDD records are retained <img src=x> for <b>five years</b> [1]."),
+    OWNER: (["ultimately owns or controls 25 percent"], "Whoever ultimately owns or controls 25 percent [1]."),
     NO_CREDIT: (["minimum of five years"], None),
 }
 asked = []                          # the questions that reached the language model
@@ -52,6 +55,12 @@ def write(question, _):
 class Retriever:
     def __init__(self, index):
         self.index = index
+
+    def terms(self, question, _):
+        return legal_terms(question)
+
+    def read_on(self, scored, _):
+        return scored
 
     def relevance(self, question, texts):
         return [any(w in t for w in SCRIPT[question][0]) for t in texts]
@@ -163,6 +172,12 @@ def test_a_failed_question_says_what_to_do(open_page):
     ask(page, NO_CREDIT, "failed")
     assert "no credit left" in page.inner_text(".problem") and page.is_visible(".turn >> text=Ask again")
     assert page.get_attribute(".problem a", "href") == "https://platform.openai.com/settings/organization/billing"
+
+
+def test_the_page_says_what_else_it_searched_for(open_page):
+    page = open_page()
+    ask(page, OWNER, "answered")
+    assert page.inner_text(".turn .hint") == "Also searched for: beneficial owner"
 
 
 def test_one_question_both_ways(open_page):

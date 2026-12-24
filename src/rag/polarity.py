@@ -20,7 +20,7 @@ _ADV = r"(?:\s+(?:also|only|ever|then|therefore|generally|be))?"
 _ACTOR = r"(?:bank|person|institution|director|officer|employee|agent|country|entity|individual|party|customer|one)"
 _PROHIBIT = re.compile(
     rf"\b(?:must|shall|may|can|should|could){_ADV}\s*(?:not|never)\b|\bcannot\b|\b(?:mustn|can|shouldn)['’]t\b"
-    r"|\b(?:prohibit(?:s|ed)?|forbidden|forbids?|barred|avoid(?:s|ing)?|refrains?)\b|\bnot\s+(?:be\s+)?(?:permitted|allowed|permissible)\b"
+    r"|\b(?:prohibit(?:s|ed|ing)?|forbidden|forbids?|barred|avoid(?:s|ing)?|refrains?)\b|\bnot\s+(?:be\s+)?(?:permitted|allowed|permissible)\b"
     r"|\b(?:(?:shall|must|should|may|will)\s+be\s+)?(?:required|obliged|obligated)\s+not\s+to\b"
     r"|\bno\s+(?:\w+\s+){1,3}(?:shall|may|must|can|should)\b|\bneither\b.{0,60}\b(?:shall|may|must)\b"
     # "No bank, and no director, officer or agent of a bank that reports ..., may notify": the verb comes late
@@ -29,18 +29,22 @@ _PROHIBIT = re.compile(
 # "situations in which verification cannot be completed": something that can't be done, not something forbidden
 _UNABLE = re.compile(r"(\b(?:if|when|whenever|where|wherever|whether|because|unless|in\s+which)\b[^,;]{0,80}?)"
                      r"\b(?:can\s*not|can['’]t)\b", re.I)
+# "but it cannot exceed USD 1,000": how far a permission goes, not a ban. The figure has a check of its own.
+_LIMIT = re.compile(r"\b(?:cannot|(?:can|must|shall|may|should)\s+not)\s+"
+                    r"(?:exceed|be\s+(?:more|higher|greater|longer|later)\s+than)\b", re.I)
 _WAIVE = re.compile(
     r"\bneed\s+not\b|\b(?:(?:must|shall|may|will|should)\s+)?(?:not|never)\s+(?:be\s+)?(?:required|obliged|obligated|necessary|mandatory)\b"
     r"|\b(?:do|does|did)(?:\s+not|n['’]t)\s+(?:need|have)\s+to\b|\bexempt(?:ed)?\s+from\b"
     r"|\b(?:there\s+(?:shall|will|may|should)\s+be\s+)?no\s+(?:need|requirement|obligation|necessity)\b", re.I)
 _OBLIGE = re.compile(
     r"\b(?:must|shall|should|ought\s+to)\b|\b(?:is|are|be|being)\s+(?:\w+\s+)?(?:required|obliged|obligated)\b"
-    r"|\b(?:requires?|required\s+to|mandatory|ha(?:s|ve)\s+to|needs?\s+to)\b", re.I)
+    r"|\b(?:requires?|required\s+to|mandatory|ha(?:s|ve)\s+to|(?<!\bthe\s)needs?\s+to)\b", re.I)
 _PERMIT = re.compile(r"\b(?:may|can)\b|\b(?:permitted|allowed|permits?|allows?)\b", re.I)
 
-# Sentence ends, including ones glued to a footnote number ("affiliate.120 31 CFR ...").
+# Where one duty ends and the next begins ("shall not do this, and instead do that"), and
+# sentence ends, including ones glued to a footnote number ("affiliate.120 31 CFR ...").
 _CLAUSE = re.compile(r"(?<=[.;:!?])\s+|(?<=[a-z]\.)\d{1,3}\s+(?=[A-Z0-9])|,?\s+(?:but|however|whereas|although)\s+"
-                     r"|,?\s+and\s+(?=(?:must|shall|may|should)\b)",
+                     r"|,?\s+and\s+(?=(?:must|shall|may|should)\b)|,?\s+and\s+(?=instead\b)",
                      re.I)
 # "Prohibited, except for X" and "an exception permits X" state one rule from two sides.
 _EXCEPTION = re.compile(r"\b(?:except(?:ion|ions|ed)?|unless|other\s+than|notwithstanding)\b", re.I)
@@ -105,7 +109,7 @@ def duty_conflict(sentence: str, passages: list[str]) -> dict | None:
 
 
 def _conflict(claimed: str, passages: list[str]) -> dict | None:
-    claim, words = duties(claimed), _words(claimed)
+    claim, words = duties(_LIMIT.sub(" ", claimed)), _words(claimed)
     if not claim or not words:
         return None
     scored = []

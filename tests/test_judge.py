@@ -97,3 +97,16 @@ def test_held_out_answers_are_graded_and_reported_apart(logger, monkeypatch, tmp
     assert h["end_to_end"]["citation_precision"] == 1.0 and (tmp_path / "held.jsonl").exists()
     md = "\n".join(ev.held_out_markdown(h))
     assert "Answer quality on held-out questions" in md and "graded in advance" not in md
+
+
+def test_a_dead_key_stops_the_evaluation_before_the_slow_part(monkeypatch, tmp_path):
+    def refuse(_prompt):
+        raise RuntimeError("401 - Your API key has been invalidated.")
+    monkeypatch.setattr(ev, "OUT", tmp_path / "results")
+    monkeypatch.setattr(ev, "writer", lambda: "OpenAI")
+    monkeypatch.setattr(ev, "get_generator", lambda: type("G", (), {"generate": staticmethod(refuse)}))
+    monkeypatch.setattr(ev, "HybridRetriever", lambda: pytest.fail("the search was started"))
+    monkeypatch.setattr("sys.argv", ["evaluate", "--held-out"])
+    with pytest.raises(SystemExit, match="The answering model doesn't work"):
+        ev.main()
+    assert not (tmp_path / "results").exists()                                # earlier results are untouched
