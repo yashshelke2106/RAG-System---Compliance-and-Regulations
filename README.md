@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-240%20passing-2ecc9b)
+![Tests](https://img.shields.io/badge/tests-241%20passing-2ecc9b)
 
 ![An answer about India's "Small Account" limits on the left, and on the right the page of the RBI Directions it came from, with the same words marked in yellow on both](docs/dashboard.png)
 
@@ -285,7 +285,7 @@ Results from the latest run are in [Results](#results). `scripts/label_gold.py` 
 ## Tests
 
 ```bash
-pytest -q                                                    # 220 unit tests, no models, no services
+pytest -q                                                    # 221 unit tests, no models, no services
 TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 11 Postgres + pgvector tests
 pip install playwright && playwright install chromium        # once, then:
 pytest -q tests/test_web.py                                  # 9 tests of the page in a real browser
@@ -364,7 +364,7 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
 ├── eval/                      # eval_set.json, metrics.py, evaluate.py, judge.py, gate.py, thresholds.json
 ├── web/                       # the page at "/": index.html, app.css, app.js; fonts/ (Anek Latin, SIL Open Font License)
-└── tests/                     # 220 unit, 11 Postgres and 9 browser tests; fixtures/sample_pdfs
+└── tests/                     # 221 unit, 11 Postgres and 9 browser tests; fixtures/sample_pdfs
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.

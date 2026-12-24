@@ -62,7 +62,7 @@ from eval.metrics import (  # noqa: E402
 from src.rag.access import SYSTEM, Principal  # noqa: E402
 from src.rag.config import settings  # noqa: E402
 from src.rag.hybrid_retriever import MODES, HybridRetriever  # noqa: E402
-from src.rag.llm import what_to_do, writer  # noqa: E402
+from src.rag.llm import GenerationError, get_generator, what_to_do, with_retries, writer  # noqa: E402
 from src.rag.observability import QueryLogger  # noqa: E402
 from src.rag.pipeline import RAGPipeline  # noqa: E402
 
@@ -473,6 +473,22 @@ def drop_questions_without_source(manifest_path: Path) -> list[str]:
     return dropped
 
 
+def models_ready(judged: bool):
+    """One tiny call to each model before the slow part: a dead key should show in seconds, not
+    after ten minutes. Returns the judge, or None if answers aren't graded."""
+    judge = None
+    try:
+        with_retries(lambda: get_generator().generate("Reply with the word OK."))
+        if judged:
+            from eval.judge import Judge
+            judge = Judge()
+            with_retries(lambda: judge.generator.generate("Reply with the word OK."))
+    except GenerationError as e:
+        sys.exit(f"\nThe {'judge' if judge else 'answering'} model doesn't work ({e.reason}). {what_to_do(e.reason)}\n\n"
+                 f"The provider said: {e}\n\nNothing was run, and earlier results are unchanged.")
+    return judge
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--retrieval-only", action="store_true", help="skip generation (fast)")
@@ -484,6 +500,7 @@ def main() -> None:
     args = ap.parse_args()
     if not args.retrieval_only and not writer():
         ap.error(f"{what_to_do('none')} Without one, use --retrieval-only.")
+    judge = None if args.retrieval_only else models_ready(judged=not args.no_judge)
 
     OUT.mkdir(parents=True, exist_ok=True)
     log_path = OUT / "eval_queries.jsonl"
@@ -511,9 +528,7 @@ def main() -> None:
     pipeline = RAGPipeline(retriever=retriever, logger=logger)
     if not args.retrieval_only:
         print("End-to-end ...");      res["end_to_end"] = end_to_end_eval(pipeline)
-        if not args.no_judge:
-            from eval.judge import Judge
-            judge = Judge()
+        if judge:
             print("Answer quality ..."); res["answers"] = answer_eval(pipeline, judge)
     if args.held_out:
         print("Held-out questions ...")
@@ -521,7 +536,7 @@ def main() -> None:
         res["held_out"] = {"retrieval": retrieval_eval(retriever, ("hybrid_rerank",), ho["in_corpus"])}
         if not args.retrieval_only:
             res["held_out"]["end_to_end"] = end_to_end_eval(pipeline, ho["in_corpus"], ho["out_of_corpus"])
-            if not args.no_judge:
+            if judge:
                 res["held_out"]["answers"] = answer_eval(pipeline, judge, ho["in_corpus"], "answers_held_out.jsonl")
     print("Access control ...")
     if args.retrieval_only:
