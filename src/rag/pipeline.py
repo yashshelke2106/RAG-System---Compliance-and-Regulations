@@ -43,6 +43,7 @@ from .llm import INSUFFICIENT, PROMPT, GenerationError, generate, model_name
 from .observability import Tracer, build_record, get_logger
 from .schemas import Answer, CitationReport, Usage
 from .telemetry import record_answer
+from .wording import glossary_version
 
 MODES = ("answer", "passages")
 PASSAGES_SHOWN = 5
@@ -71,7 +72,8 @@ def answer_config() -> str:
         "OPENAI_REASONING_EFFORT", "OPENAI_REASONING_MAX_TOKENS")}
     raw = json.dumps([__version__, prompt_version(), s.refusal_threshold, s.strict_citations,
                       s.citation_support_threshold, s.reranker_model, s.dense_top_k, s.bm25_top_k, s.fusion_top_k,
-                      s.rerank_top_k, s.rrf_k, s.max_new_tokens, env], sort_keys=True)
+                      s.rerank_top_k, s.read_next_k, glossary_version(),
+                      s.rrf_k, s.max_new_tokens, env], sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()[:12]
 
 
@@ -121,10 +123,12 @@ class RAGPipeline:
                 self._emit(ans, principal, [], cache_hit=True)
                 return ans
 
-        scored = self.retriever.retrieve(question, top_k=top_k, principal=principal, tracer=tracer)
+        with tracer.stage("wording"):
+            terms = self.retriever.terms(question, principal)
+        scored = self.retriever.retrieve(question, top_k=top_k, principal=principal, tracer=tracer, terms=terms)
         top_score = scored[0].score if scored else 0.0
         ans = Answer(question=question, answer="", refused=False, mode=mode, top_score=top_score,
-                     request_id=tracer.request_id, guardrails=list(g_in.triggered))
+                     request_id=tracer.request_id, guardrails=list(g_in.triggered), searched_also=terms)
 
         if not scored or top_score < settings.refusal_threshold:
             self._refuse(ans, "low_retrieval_score")                       # Gate 1
@@ -133,6 +137,7 @@ class RAGPipeline:
             with tracer.stage("highlight"):
                 ans.citations = passage_citations(question, close[:PASSAGES_SHOWN], self.retriever.relevance)
         else:
+            scored = self.retriever.read_on(scored, principal)
             try:
                 with tracer.stage("generate"):
                     gen = generate(question, scored)

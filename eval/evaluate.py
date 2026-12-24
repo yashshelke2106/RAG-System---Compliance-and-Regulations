@@ -84,7 +84,7 @@ def labelled(items):
 
 def retrieval_eval(retriever: HybridRetriever, modes=MODES, items=None) -> dict:
     results = {}
-    n_read = settings.rerank_top_k                       # passages the model reads
+    n_read = settings.rerank_top_k                       # passages the model reads, plus the ones that follow them
     for mode in modes:
         rows, lat = [], []
         for item in labelled(EVAL["in_corpus"] if items is None else items):
@@ -100,7 +100,8 @@ def retrieval_eval(retriever: HybridRetriever, modes=MODES, items=None) -> dict:
                 row[f"precision@{k}"] = precision_at(ret, item["gold"], k)
                 row[f"recall@{k}"] = recall_at(ret, item["gold"], k)
             if item.get("evidence"):
-                on_gold = [s.chunk.text for s, r in zip(scored[:n_read], ret) if any(matches(r, g) for g in item["gold"])]
+                read = retriever.read_on(scored[:n_read], SYSTEM)
+                on_gold = [s.chunk.text for s, r in zip(read, _ds(read)) if any(matches(r, g) for g in item["gold"])]
                 row["evidence"] = evidence_share(item["evidence"], on_gold)
             rows.append(row)
         n = len(rows)
@@ -393,7 +394,8 @@ def to_markdown(res: dict) -> str:
          *([f"**Partial corpus: {len(res['meta']['skipped_questions'])} questions skipped because their source document "
             "is missing. Not comparable with a full run.**", ""] if res["meta"].get("skipped_questions") else []),
          "## Retrieval ablation", "",
-         f"Complete evidence: every phrase the answer depends on is in the {res['meta']['passages_read']} passages the model reads.",
+         f"Complete evidence: every phrase the answer depends on is in the passages the model reads: the best "
+         f"{res['meta']['passages_read']}, and the ones that follow them.",
          "", "| mode | Hit@1 (95% CI) | Recall@5 (95% CI) | MRR | nDCG@5 | complete evidence (95% CI) | p50 ms |",
          "|---|---|---|---|---|---|---|"]
     for m, r in res["retrieval"].items():

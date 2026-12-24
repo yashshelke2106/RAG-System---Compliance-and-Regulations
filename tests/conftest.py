@@ -26,7 +26,13 @@ class FakeRetriever:
         words = set(question.lower().split())
         return [len(words & set(t.lower().split())) for t in texts]
 
-    def retrieve(self, question, top_k=None, principal=None, mode="hybrid_rerank", tracer=None):
+    def terms(self, question, principal=None):
+        return []
+
+    def read_on(self, scored, principal=None):
+        return scored
+
+    def retrieve(self, question, top_k=None, principal=None, mode="hybrid_rerank", tracer=None, terms=None):
         from src.rag.access import can_access
         if self._score is None:
             return []
