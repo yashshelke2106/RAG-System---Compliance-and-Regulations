@@ -120,12 +120,17 @@ h1 span { display: block; }
   line-height: 1.4;
 }
 #question::placeholder { color: var(--soft); opacity: 0.8; }
-#ask + .hint { margin: 8px 0 0 2px; }
+#modes { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 22px; margin: 12px 0 0 2px; padding: 0; border: 0; }
+#modes label { display: flex; align-items: center; gap: 7px; padding: 4px 0; font-weight: 500; cursor: pointer; }
+#modes label:has(:disabled) { color: var(--soft); cursor: default; }
+#modes input { width: 1.1em; height: 1.1em; margin: 0; accent-color: var(--ink); cursor: inherit; }
+#modes p { flex: 1 1 22em; }
+#hint { margin: 4px 0 0 2px; }
 
 /* ---- an answer ---- */
 
 .turn { padding: 32px 0 28px; border-bottom: 1px solid var(--line); }
-.turn h2 { font-size: 1.65rem; font-weight: 640; font-stretch: 84%; line-height: 1.14; text-wrap: pretty; overflow-wrap: anywhere; }
+.turn h2 { scroll-margin-top: 28px; font-size: 1.65rem; font-weight: 640; font-stretch: 84%; line-height: 1.14; text-wrap: pretty; overflow-wrap: anywhere; }
 .answer { margin-top: 14px; font-size: 1.2rem; line-height: 1.6; }
 .answer > * { max-width: 62ch; }
 .answer > * + * { margin-top: 0.7em; }
@@ -157,6 +162,12 @@ h1 span { display: block; }
 .mark:hover { background: var(--ink); color: var(--desk); }
 .mark.on, .on > .mark { background: var(--proof); color: #16231f; }
 
+.switch { margin-top: 20px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.actions .switch { margin: 0; }
+.switch, .actions button + button { padding: 5px 12px; background: none; color: var(--ink); font-weight: 500; }
+.switch:hover { background: var(--ink); color: var(--desk); }
+
 .doubt { max-width: 62ch; margin-top: 12px; color: var(--wrong); }
 
 .sources { margin-top: 22px; }
@@ -168,6 +179,11 @@ h1 span { display: block; }
 .cite b { font-weight: 600; }
 .cite:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 .sources q { display: -webkit-box; max-width: 68ch; overflow: hidden; color: var(--soft); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.passages { margin-top: 14px; }
+.passages > .actions { justify-content: flex-start; margin-top: 10px; }
+.passages li { margin-top: 20px; }
+.passages blockquote { max-width: 62ch; }
+.passages blockquote p { margin-top: 6px; font-size: 1.12rem; line-height: 1.5; }
 
 details { margin-top: 16px; }
 summary { width: max-content; padding: 5px 0; font-weight: 500; }

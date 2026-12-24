@@ -46,6 +46,12 @@
       <textarea id="question" rows="1" aria-describedby="hint" enterkeyhint="send" placeholder="Type your question"></textarea>
       <button>Ask</button>
     </form>
+    <fieldset id="modes">
+      <legend class="unseen">What you get</legend>
+      <label><input type="radio" name="mode" value="answer" aria-describedby="mode-note"> Written answer</label>
+      <label><input type="radio" name="mode" value="passages" aria-describedby="mode-note"> Passages only</label>
+      <p id="mode-note" class="hint"></p>
+    </fieldset>
     <p id="hint" class="hint">Press Enter to ask. To ask several questions at once, put each on its own line.</p>
 
     <section id="answers" aria-label="Answers"></section>

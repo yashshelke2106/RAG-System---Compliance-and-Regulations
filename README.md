@@ -5,11 +5,13 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI-009688)
 ![Store](https://img.shields.io/badge/store-Postgres%20%2B%20pgvector-336791)
-![Tests](https://img.shields.io/badge/tests-214%20passing-2ecc9b)
+![Tests](https://img.shields.io/badge/tests-225%20passing-2ecc9b)
 
 ![An answer about India's "Small Account" limits on the left, and on the right the page of the RBI Directions it came from, with the same words marked in yellow on both](docs/dashboard.png)
 
 *Every answer opens the page it came from, with the words it rests on marked. A question the documents don't answer gets a refusal that says why, and no yellow.*
+
+**It works with and without a language model.** For each question you choose a written answer, or only the passages closest to it, marked on their pages. The passages need no API key, cost nothing, and your question stays on the server.
 
 ---
 
@@ -24,6 +26,8 @@
                          │            └─ Postgres full-text ────┴─ the SQL WHERE clause │
                          │    ▼ RRF fusion ─► cross-encoder rerank                       │
                          │    ▼ gate 1: score < threshold ──► refuse (no LLM call)       │
+                         │    ├─ mode "passages" ──► the 5 closest, marked; no LLM       │
+                         │    ▼                                                          │
                          │  generator: Claude | OpenAI | local Flan-T5 (timeout+retry)   │
                          │    ▼ gate 2: no answer in the passages ──► refuse             │
                          │  citation verification ── gate 3 (strict mode) ──► refuse    │
@@ -41,9 +45,9 @@
 | Retrieval | dense (pgvector HNSW, cosine) + lexical (Postgres full-text, OR-query) → Reciprocal Rank Fusion → cross-encoder rerank. All of them read each passage together with its regulation and section title |
 | Access control | JWT `roles` claim or hashed API key → roles; `chunks.allowed_roles && $roles` inside both searches; denied users get the same refusal as an out-of-corpus question |
 | Guardrails | input: prompt-injection block, PII (Aadhaar, PAN, card w/ Luhn, phone, email, IFSC, account no.) redacted before retrieval, LLM, cache and logs; output: every figure must appear in the cited passages **in the same unit** (`$10,000` ≠ `$10,000,000`, 5 years ≠ 5 months, lakh/crore and number words understood), reversed duties blocked (`must` vs `must not`), prompt-leak block, PII redaction |
-| Interface | the page at `/` shows an answer next to the cited page of the PDF and marks the words it rests on; underlines sentences that their source barely matches; explains each refusal in plain words. Works on phones, by keyboard and in dark mode. No framework and no build step; a strict content-security policy, and no text from a document or the model is ever read as HTML |
+| Interface | the page at `/` shows an answer next to the cited page of the PDF and marks the words it rests on; underlines sentences that their source barely matches; explains each refusal in plain words. Switches any question between a written answer and the passages alone. Works on phones, by keyboard and in dark mode. No framework and no build step; a strict content-security policy, and no text from a document or the model is ever read as HTML |
 | Grounding | 3 refusal gates; per-sentence citation check (invalid / uncited / unsupported / contradicted); passages marked as untrusted in the prompt |
-| Generation | `LLM_BACKEND=auto`: Claude if `ANTHROPIC_API_KEY` is set, else OpenAI (default `gpt-5.4-mini`), else local Flan-T5. The OpenAI adapter handles reasoning models (`max_completion_tokens`, `reasoning_effort`, unsupported-param retry, empty-output recovery); timeout plus exponential-backoff retries where they can help (rate limit, 5xx, no connection). A failed call returns 503 and says what to do (no credit, wrong key, unknown model, no connection, overload); no silent downgrade |
+| Generation | `LLM_BACKEND=auto`: Claude if `ANTHROPIC_API_KEY` is set, else OpenAI (default `gpt-5.4-mini`), else none: the app then shows passages only. Local Flan-T5 only if you ask for it, because its answers are weak. The OpenAI adapter handles reasoning models (`max_completion_tokens`, `reasoning_effort`, unsupported-param retry, empty-output recovery); timeout plus exponential-backoff retries where they can help (rate limit, 5xx, no connection). A failed call returns 503 and says what to do (no credit, wrong key, unknown model, no connection, overload); no silent downgrade |
 | Caching | Redis, keyed by question + **roles** + **index version** + model + **answer config** (prompt, thresholds, guardrail settings); ingesting a new doc version or changing an ACL invalidates the cache automatically |
 | Rate limiting | per user per minute in Redis, `429` + `Retry-After`; fails open if Redis is down (configurable) |
 | Ingestion | SHA-256 per PDF plus a fingerprint of the chunking and embedding settings: both unchanged → skip, changed → replace in one transaction (version + 1), ACL-only change → roles update, `--prune` removes deleted docs |
@@ -127,6 +131,17 @@ The Postgres store, which Docker Compose runs, gained as well. In CI (49 questio
 
 </details>
 
+### And without a language model?
+
+"Passages only" shows up to five passages and marks the two sentences in each that the reranker rates closest to the question. The check below uses the questions that v0.5 answered: is one of the marked sentences one that the written answer rests on?
+
+| | **Held-out** | Tuning set | Two random sentences per passage, tuning set |
+|---|---|---|---|
+| Among all passages shown | **30 of 33** | 62 of 67 | 48 of 67 |
+| In the first passage | 25 of 33 | 43 of 67 | 29 of 67 |
+
+It takes about 1 s. **It judges less than a written answer does:** 12 of the 16 unanswerable questions are refused, and the other 4 show passages that are close but don't answer. The page says so: nothing was written, judge for yourself.
+
 ### Safety
 
 | Check | Result |
@@ -163,7 +178,7 @@ Both full runs found faults in the checks, not only in the answers:
 ### Docker (Postgres + Redis + API)
 
 ```bash
-cp .env.example .env              # set JWT_SECRET, and ANTHROPIC_API_KEY or OPENAI_API_KEY
+cp .env.example .env              # set JWT_SECRET; for written answers also ANTHROPIC_API_KEY or OPENAI_API_KEY
 docker compose up --build         # db, redis, ingest (one-shot), api
 open http://localhost:8000        # the page above;  /docs for OpenAPI
 ```
@@ -180,7 +195,9 @@ python -m src.rag.cli build                       # FAISS + BM25 files (STORE_BA
 uvicorn src.rag.api:app                           # loads the models first, then open http://localhost:8000
 ```
 
-### Using OpenAI or Anthropic
+This already works without an API key, for passages only.
+
+### Written answers, with OpenAI or Anthropic
 
 ```bash
 export OPENAI_API_KEY=sk-...           # or ANTHROPIC_API_KEY=sk-ant-...
@@ -196,6 +213,10 @@ python -m scripts.check_llm            # one real call: prints answer, tokens, c
 curl -s localhost:8000/v1/query -H "X-API-Key: demo-aml-key" -H "Content-Type: application/json" \
      -d '{"question":"What triggers enhanced due diligence?"}'
 
+# Only the closest passages: no language model, no cost
+curl -s localhost:8000/v1/query -H "X-API-Key: demo-aml-key" -H "Content-Type: application/json" \
+     -d '{"question":"What triggers enhanced due diligence?", "mode":"passages"}'
+
 # User (JWT from your IdP; for dev, mint one)
 TOKEN=$(python -m src.rag.cli token priya --role privacy_officer)
 curl -s localhost:8000/v1/query -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -206,7 +227,8 @@ Response: `answer`, `refused` and `refusal_reason`, `citations[]` (doc, §sectio
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
-| `POST /v1/query` | user / service | grounded answer |
+| `POST /v1/query` | user / service | grounded answer; with `"mode": "passages"`, the closest passages in `citations[]` and an empty `answer` |
+| `GET /v1/modes` | user / service | whether this server can write answers, and who writes them |
 | `GET /v1/documents` | user / service | documents the caller is allowed to see, and the publications inside them |
 | `GET /v1/pages/{doc_id}/{page}` | user / service | a page as an image; `404` if the caller may not read the document, the same as if it didn't exist |
 | `POST /v1/locate` | user / service | where quoted sentences stand on their page, as boxes |
@@ -252,10 +274,10 @@ Results from the latest run are in [Results](#results). `scripts/label_gold.py` 
 ## Tests
 
 ```bash
-pytest -q                                                    # 198 unit tests, no models, no services
+pytest -q                                                    # 207 unit tests, no models, no services
 TEST_DATABASE_URL=postgresql://... pytest -q -m integration  # 10 Postgres + pgvector tests
 pip install playwright && playwright install chromium        # once, then:
-pytest -q tests/test_web.py                                  # 6 tests of the page in a real browser
+pytest -q tests/test_web.py                                  # 8 tests of the page in a real browser
 ```
 
 Coverage includes auth (expired and wrong-audience JWTs, demo keys in prod), 401/403/422/429/503 paths, ACL in SQL and in memory, cache isolation by role/index version/model, Redis-down fail-open, retry and backoff classification, prompt-injection framing, incremental ingest (skip / replace / ACL change / prune), audit log, citation verification, all refusal gates, page images and marks (including who may see them), and the eval gate.
@@ -288,7 +310,7 @@ All settings are environment variables. See `.env.example` for the full annotate
 |---|---|---|
 | `APP_ENV` | `dev` | `prod` enforces secrets, Postgres and Redis, and rejects demo keys |
 | `STORE_BACKEND` | `local` | `local` (FAISS + BM25 files) or `postgres` |
-| `LLM_BACKEND` | `auto` | `auto` / `anthropic` / `openai` / `local` |
+| `LLM_BACKEND` | `auto` | `auto` / `anthropic` / `openai` / `local` / `none`; `auto` without a key means passages only |
 | `REFUSAL_THRESHOLD` | `0.15` | gate 1; tune with the sweep |
 | `STRICT_CITATIONS` | `false` | gate 3; turn on with an API model |
 | `CACHE_TTL_S` / `RATE_LIMIT_PER_MIN` | `3600` / `30` | caching and abuse limits |
@@ -328,7 +350,7 @@ All settings are environment variables. See `.env.example` for the full annotate
 │   └── cli.py                 # migrate / ingest / build / ask / stats / token / add-user
 ├── eval/                      # eval_set.json, metrics.py, evaluate.py, judge.py, gate.py, thresholds.json
 ├── web/                       # the page at "/": index.html, app.css, app.js; fonts/ (Anek Latin, SIL Open Font License)
-└── tests/                     # 198 unit, 10 Postgres and 6 browser tests; fixtures/sample_pdfs
+└── tests/                     # 207 unit, 10 Postgres and 8 browser tests; fixtures/sample_pdfs
 ```
 
 > `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.

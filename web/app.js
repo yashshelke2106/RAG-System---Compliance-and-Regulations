@@ -22,7 +22,7 @@ const EXAMPLES = [          // [publication, questions]; also the order of the s
 
 const REFUSALS = {          // reason -> what happened, why, what to do next
   low_retrieval_score: ["Your documents don't seem to cover this.",
-    "No passage came close enough to the question, so no answer was written.",
+    "No passage came close enough to the question.",
     "If you expected one, name the regulator or use the words its rule would use."],
   model_insufficient: ["The passages found don't answer this.",
     "The search found related text but not the answer, and the app doesn't guess.",
@@ -37,11 +37,12 @@ const REFUSALS = {          // reason -> what happened, why, what to do next
   prompt_leak: ["An answer was held back.",
     "It repeated the app's own instructions instead of the documents.", "Ask about the documents themselves."],
   blocked_prompt_injection: ["This reads like an instruction to the app, not a question.",
-    "It was stopped before it reached the model.", "Ask what the documents say about your topic."],
+    "It was stopped before the search.", "Ask what the documents say about your topic."],
   blocked_pii: ["The question contains personal data.",
-    "It was stopped before it reached the model.", "Remove names, numbers and addresses, then ask again."],
+    "It was stopped before the search.", "Remove names, numbers and addresses, then ask again."],
 };
 REFUSALS.model_hedged = REFUSALS.model_insufficient;
+const NO_PASSAGES = /^(?:low_retrieval_score|blocked_.*)$/;        // refused before there were any passages
 
 const KEPT = "It stays in this tab and is forgotten when you close it.";
 const $ = (id) => document.getElementById(id);
@@ -49,6 +50,8 @@ const wide = matchMedia("(min-width: 1080px)");     // room for the page beside 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 let key = "demo-aml-key";
+let mode = "answer";                // what the next question gets: "answer", or "passages" without a language model
+let server = { modes: ["answer", "passages"], writer: null, uses_credit: false };        // what it can do
 let library = [];                   // the publications this key can open
 const sessions = new Map();         // key -> its questions; another role never sees them
 let queue = Promise.resolve();      // questions are answered one at a time
@@ -233,7 +236,7 @@ function sourceList(turn) {
 
 const sectionOf = (source) => /^\d/.test(source.section) ? `§${source.section}` : source.section;
 
-function details({ latency_ms: took, usage, top_score: score, request_id: id }) {
+function details({ mode: got, latency_ms: took, usage, top_score: score, request_id: id }) {
   const seconds = (...stages) => {
     const ms = stages.reduce((sum, stage) => sum + (took[stage] || 0), 0);
     return ms ? `${(ms / 1000).toFixed(ms < 100 ? 3 : 1)} s` : null;
@@ -242,26 +245,63 @@ function details({ latency_ms: took, usage, top_score: score, request_id: id }) 
   const rows = [
     ["Search", seconds("dense", "lexical", "fusion")],
     ["Ranking the passages", seconds("rerank")],
+    ["Finding the words to mark", seconds("highlight")],
     ["Writing the answer", seconds("generate")],
     ["Checking the answer", seconds("citation_check", "output_guard")],
     ["In total", reused ? "Reused: the same question was answered before" : seconds("total")],
     ["Best match", score ? `${score.toFixed(2)} out of 1` : null],
     ["Model", usage.model || null],
     ["Length", usage.input_tokens ? `${usage.input_tokens.toLocaleString("en")} tokens read, ${usage.output_tokens} written` : null],
-    ["Cost", usage.input_tokens && usage.cost_usd !== null ? `$${usage.cost_usd.toFixed(5)}` : null],
+    ["Cost", got === "passages" ? "None: no language model was used"
+      : usage.input_tokens && usage.cost_usd !== null ? `$${usage.cost_usd.toFixed(5)}` : null],
     ["Request", id],
   ].filter(([, value]) => value);
   return el("details", {}, el("summary", {}, "Details"),
     el("dl", {}, ...rows.map(([name, value]) => el("div", {}, el("dt", {}, name), el("dd", {}, value)))));
 }
 
-function asText({ question, sources, reply }) {
+const midway = (words) => (/^[a-z]/.test(words) ? `… ${words}` : words);          // it starts in mid-sentence
+
+/** The passages found, when nothing was written: the words closest to the question, in full. */
+function passageList(turn) {
+  return el("section", { className: "sources passages" },
+    el("p", {}, turn.sources.length === 1
+      ? "This passage is closest to your question. Nothing was written, so judge for yourself whether it answers it."
+      : "These passages are closest to your question. Nothing was written, so judge for yourself whether they answer it."),
+    el("div", { className: "actions" }, switchButton(turn),
+      el("button", { type: "button", className: "quiet", onclick: (e) => copy(e.target, asText(turn)) }, "Copy passages")),
+    el("ol", {}, ...turn.sources.map((source) => el("li", { "data-source": source.id }, sourceButton(turn, source),
+      el("div", {},
+        el("button", { type: "button", className: "cite", tabIndex: -1, onclick: () => show(turn, source, true) },
+          el("b", {}, source.title), ` ${sectionOf(source)}, ${pagesOf(source)}`),
+        el("blockquote", {}, ...source.quotes.map((words) =>
+          el("p", {}, el("span", { className: "said", "data-sources": source.id }, midway(words))))))))));
+}
+
+/** The same question the other way. What it gave before is kept, so going back is free. */
+function switchButton(turn) {
+  const [other, label] = turn.mode === "answer" ? ["passages", "Show the passages"] : ["answer", "Write an answer"];
+  if (!server.modes.includes(other)) return null;
+  return el("button", { type: "button", className: "switch", onclick: () => {
+    turn.mode = other;
+    if (!turn.kept[other]) return retry(turn);
+    settle(turn, turn.kept[other]);
+    draw(turn);
+    if (wide.matches) reveal(turn);
+  } }, label);
+}
+
+function asText({ question, mode: got, sources, reply }) {
+  if (got === "passages") {
+    return `${question}\n\n${sources.map((s) => `[${s.number}] ${s.source}\n${s.quotes.map(midway).join("\n")}`).join("\n\n")}\n`;
+  }
   const body = reply.outline.map((p) => p.map((s) => s.text.replaceAll("**", "") + sources
     .filter((x) => s.markers.includes(x.id)).map((x) => ` [${x.number}]`).join("")).join(" ")).join("\n\n") || reply.answer;
   return `${question}\n\n${body}\n\nSources\n${sources.map((s) => `[${s.number}] ${s.source}`).join("\n")}\n`;
 }
 
 async function copy(button, text) {
+  const label = button.dataset.label ??= button.textContent;
   try {
     await navigator.clipboard.writeText(text);
   } catch {                                    // only offered on https and localhost
@@ -272,31 +312,47 @@ async function copy(button, text) {
     box.remove();
   }
   button.textContent = "Copied";
-  setTimeout(() => { button.textContent = "Copy with sources"; }, 2000);
+  setTimeout(() => { button.textContent = label; }, 2000);
 }
 
 function draw(turn) {
   const { state, reply } = turn, parts = [];
   if (state === "queued") parts.push(el("p", { className: "waiting" }, "Waiting for the question before it."));
-  if (state === "asking") parts.push(el("p", { className: "waiting" }, "Searching the documents, then writing the answer ", el("span", { className: "clock" })));
+  if (state === "asking") parts.push(el("p", { className: "waiting" }, turn.mode === "answer" ? "Searching the documents, then writing the answer " : "Searching the documents ", el("span", { className: "clock" })));
   if (state === "failed") {
-    parts.push(el("p", { className: "problem" }, ...linked(turn.problem)),
-      el("button", { type: "button", onclick: () => retry(turn) }, "Ask again"));
+    parts.push(el("p", { className: "problem" }, ...linked(turn.problem)), el("div", { className: "actions" },
+      el("button", { type: "button", onclick: () => retry(turn) }, "Ask again"),
+      turn.mode === "passages" || turn.unwritten ? switchButton(turn) : null));
   }
   if (reply?.guardrails.includes("pii") && reply.question !== turn.question) {
     parts.push(el("p", { className: "doubt" }, `Personal data was taken out before the search. The app read: “${reply.question}”`));
   }
   if (state === "refused") {
     const [what, why, then] = REFUSALS[reply.refusal_reason] || ["This wasn't answered.", reply.answer, ""];
-    parts.push(el("div", { className: "refusal" }, el("p", {}, el("strong", {}, what)), el("p", {}, `${why} ${then}`)), details(reply));
+    parts.push(el("div", { className: "refusal" }, el("p", {}, el("strong", {}, what)), el("p", {}, `${why} ${then}`)),
+      NO_PASSAGES.test(reply.refusal_reason) ? null : switchButton(turn), details(reply));
   }
   if (state === "answered") {
-    parts.push(el("div", { className: "answer" }, ...answerText(turn)), doubt(reply), sourceList(turn), details(reply));
+    parts.push(...(turn.mode === "passages" ? [passageList(turn)]
+      : [el("div", { className: "answer" }, ...answerText(turn)), doubt(reply), sourceList(turn), switchButton(turn)]), details(reply));
   }
   turn.node ??= el("article");
+  const focused = turn.node.contains(document.activeElement), title = el("h2", { tabIndex: -1 }, turn.question);
   turn.node.className = `turn ${state}`;
-  turn.node.replaceChildren(el("h2", {}, turn.question), ...parts.filter(Boolean));
+  turn.node.replaceChildren(title, ...parts.filter(Boolean));
+  if (focused) title.focus();                  // the button that was pressed is gone, and the title may be out of sight
   return turn.node;
+}
+
+function settle(turn, reply) {
+  turn.reply = turn.kept[turn.mode] = reply;
+  turn.state = reply.refused ? "refused" : "answered";
+  turn.sources = sourcesOf(reply);
+}
+
+function reveal(turn) {
+  if (turn.state === "answered" && turn.sources.length) show(turn, turn.sources[0]);
+  else emptyViewer(`Nothing to show here: ${turn.mode === "answer" ? "the question wasn't answered, so no page backs it" : "no passage was found"}.`);
 }
 
 async function run(turn) {
@@ -306,30 +362,30 @@ async function run(turn) {
     turn.node.querySelector(".clock").textContent = `(${Math.round((Date.now() - start) / 1000)} s)`;
   }, 1000);
   try {
-    turn.reply = await (await api("/v1/query", { question: turn.question }, turn.key)).json();
-    turn.state = turn.reply.refused ? "refused" : "answered";
-    turn.sources = sourcesOf(turn.reply);
+    settle(turn, await (await api("/v1/query", { question: turn.question, mode: turn.mode }, turn.key)).json());
   } catch (error) {
-    [turn.state, turn.problem] = ["failed", problem(error)];
+    Object.assign(turn, { state: "failed", reply: null, problem: problem(error), unwritten: error.status === 503 });
   }
   clearInterval(clock);
   draw(turn);
   if (turn.key !== key) return;                // the role was changed meanwhile
-  $("news").textContent = turn.state === "answered" ? `Answered, with ${plural(turn.sources.length, "source")}.`
+  $("news").textContent = turn.state === "answered"
+    ? (turn.mode === "answer" ? `Answered, with ${plural(turn.sources.length, "source")}.` : `Found ${plural(turn.sources.length, "passage")}.`)
     : turn.state === "refused" ? `Not answered. ${(REFUSALS[turn.reply.refusal_reason] || [""])[0]}` : turn.problem;
-  if (!follow || !wide.matches) return;
-  if (turn.state === "answered" && turn.sources.length) show(turn, turn.sources[0]);
-  else emptyViewer("Nothing to show here: the question wasn't answered, so no page backs it.");
+  if (follow && wide.matches) reveal(turn);
 }
 
 function retry(turn) {
   follow = true;
+  turn.state = "queued";
+  draw(turn);
   queue = queue.then(() => run(turn));
 }
 
 /** One search per line: asked together, questions would share the few passages found for all of them. */
 function ask(text) {
-  const turns = text.split("\n").map((line) => line.trim()).filter(Boolean).map((question) => ({ question, key, state: "queued" }));
+  const turns = text.split("\n").map((line) => line.trim()).filter(Boolean)
+    .map((question) => ({ question, key, mode, kept: {}, state: "queued" }));
   if (!turns.length) return;
   sessions.set(key, [...turns, ...(sessions.get(key) || [])]);
   $("answers").prepend(...turns.map(draw));
@@ -346,7 +402,7 @@ function setWorking(on) {
   $("viewer").toggleAttribute("open", on && wide.matches);        // beside the answers, not over them
 }
 
-function emptyViewer(text = "Choose a source number in an answer to see its page here, with the words marked.") {
+function emptyViewer(text = "Choose a source number to see its page here, with the words marked.") {
   view = null;
   select(null);
   $("page-title").textContent = "The page behind the answer";
@@ -413,7 +469,7 @@ function wordsOnly(error) {
   const missing = error instanceof ApiError && error.status === 404;
   $("tools").hidden = true;
   $("paper").replaceChildren(el("div", { className: "words" },
-    el("p", {}, missing ? "This server doesn't have the page itself. These are the words the answer rests on:" : problem(error)),
+    el("p", {}, missing ? "This server doesn't have the page itself. The words it would mark are:" : problem(error)),
     view.quotes ? quoted() : null));
 }
 
@@ -463,7 +519,7 @@ async function turnTo(page) {
   sheet.style.width = `${mine.zoom * 100}%`;
   const unmarked = mine.home === page && !marks.length;
   paper.replaceChildren(...(mine.quotes ? [el("div", { className: unmarked ? "words" : "words small" },
-    unmarked ? el("p", {}, "The words couldn't be marked on this page. The answer rests on:") : null, quoted())] : []), sheet);
+    unmarked ? el("p", {}, "The words couldn't be marked on this page. They are:") : null, quoted())] : []), sheet);
   const top = marks.length ? sheet.offsetTop + marks[0][1] * sheet.offsetHeight - paper.clientHeight * 0.3 : 0;
   paper.scrollTo({ top: wide.matches || mine.zoom > 1 ? top : 0, left: marks.length ? Math.min(...marks.map((m) => m[0])) * sheet.offsetWidth - 40 : 0 });
 }
@@ -500,6 +556,32 @@ async function openLibrary() {
       el("button", { type: "button", className: "example", onclick: () => ask(question) }, question))))));
 }
 
+// ---- a written answer, or only the passages ------------------------------------------------
+
+function choose(wanted) {
+  const { modes, writer, uses_credit: credit } = server, canWrite = modes.includes("answer");
+  mode = modes.includes(wanted) ? wanted : "passages";
+  for (const radio of document.getElementsByName("mode")) {
+    radio.checked = radio.value === mode;
+    radio.disabled = !modes.includes(radio.value);
+  }
+  $("mode-note").textContent = mode === "answer"
+    ? `${writer || "A language model"} writes it from the passages found${credit ? ", which uses your API credit" : ""}.`
+    : canWrite ? "Free. No language model is used, and your question stays on this server."
+      : "This server can't write answers, because it has no API key. The passages work without one.";
+}
+
+async function openModes() {
+  const mine = key;
+  let wanted = mode;
+  try { wanted = localStorage.getItem("mode") || mode; } catch { /* no storage */ }
+  try {
+    const can = await (await api("/v1/modes")).json();
+    if (mine === key) server = can;
+  } catch { /* the list of documents says what is wrong */ }
+  if (mine === key) choose(wanted);
+}
+
 function enter(as) {
   key = as;
   follow = false;
@@ -507,6 +589,7 @@ function enter(as) {
   $("answers").replaceChildren(...turns.map((turn) => turn.node));
   emptyViewer();
   setWorking(turns.length > 0);
+  openModes();
   openLibrary();
 }
 
@@ -535,6 +618,11 @@ document.addEventListener("DOMContentLoaded", () => {
     e.preventDefault();
     send();
     if (wide.matches) box.focus();
+  });
+
+  $("modes").addEventListener("change", (e) => {
+    choose(e.target.value);
+    try { localStorage.setItem("mode", mode); } catch { /* lasts until the tab closes */ }
   });
 
   $("role").addEventListener("change", (e) => {
