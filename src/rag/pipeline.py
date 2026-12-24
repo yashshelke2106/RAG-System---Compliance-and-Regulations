@@ -31,6 +31,7 @@ from .citations import (
     build_citations,
     filter_to_used,
     outline,
+    passage_citations,
     split_sentences,
     strip_invalid_markers,
     verify_citations,
@@ -42,6 +43,9 @@ from .llm import INSUFFICIENT, PROMPT, GenerationError, generate, model_name
 from .observability import Tracer, build_record, get_logger
 from .schemas import Answer, CitationReport, Usage
 from .telemetry import record_answer
+
+MODES = ("answer", "passages")
+PASSAGES_SHOWN = 5
 
 REFUSAL_MESSAGE = (
     "I can't answer that from the provided corpus. No document section in the "
@@ -89,13 +93,17 @@ class RAGPipeline:
         return v
 
     def answer(self, question: str, top_k: int | None = None,
-               principal: Principal | None = SYSTEM) -> Answer:
+               principal: Principal | None = SYSTEM, mode: str = "answer") -> Answer:
+        """Mode "passages" stops after the search: no language model, no key, no cost. It has
+        the same input checks, access control, first refusal gate and audit record."""
+        if mode not in MODES:
+            raise ValueError(f"mode must be one of {MODES}")
         tracer = Tracer()
         with tracer.stage("input_guard"):
             g_in = check_input(question)
         question = g_in.text            # PII-redacted from here on: retrieval, LLM, cache, logs
         if g_in.blocked:
-            ans = Answer(question=question, answer=BLOCKED_MESSAGE, refused=True,
+            ans = Answer(question=question, answer=BLOCKED_MESSAGE, refused=True, mode=mode,
                          refusal_reason=f"blocked_{g_in.reason}", request_id=tracer.request_id,
                          guardrails=g_in.triggered)
             ans.latency_ms = tracer.finish()
@@ -103,8 +111,8 @@ class RAGPipeline:
             return ans
         key = None
         if self.cache is not None and principal is not None:
-            key = cache_key(question, principal.roles, self.index_version(), model_name(), top_k,
-                            answer_config())
+            key = cache_key(question, principal.roles, self.index_version(),
+                            model_name() if mode == "answer" else "", top_k, f"{mode} {answer_config()}")
             hit = self.cache.get(key)
             if hit is not None:
                 ans = Answer.from_dict(hit)
@@ -115,11 +123,15 @@ class RAGPipeline:
 
         scored = self.retriever.retrieve(question, top_k=top_k, principal=principal, tracer=tracer)
         top_score = scored[0].score if scored else 0.0
-        ans = Answer(question=question, answer="", refused=False, top_score=top_score,
+        ans = Answer(question=question, answer="", refused=False, mode=mode, top_score=top_score,
                      request_id=tracer.request_id, guardrails=list(g_in.triggered))
 
         if not scored or top_score < settings.refusal_threshold:
             self._refuse(ans, "low_retrieval_score")                       # Gate 1
+        elif mode == "passages":
+            close = [s for s in scored if s.score >= settings.refusal_threshold]
+            with tracer.stage("highlight"):
+                ans.citations = passage_citations(question, close[:PASSAGES_SHOWN], self.retriever.relevance)
         else:
             try:
                 with tracer.stage("generate"):

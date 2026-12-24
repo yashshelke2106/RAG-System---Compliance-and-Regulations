@@ -41,3 +41,13 @@ def test_audit_record_reconstructs_the_answer(logger, monkeypatch):
     r = logger.read()[0]
     assert r["answer"] == text and "Politically Exposed" in r["citations"][0]["snippet"]
     assert set(r["versions"]) == {"app", "index", "prompt", "answer_config"} and r["guardrails"] == []
+
+
+def test_passages_are_logged_but_do_not_count_as_answers(logger, monkeypatch):
+    monkeypatch.setattr(pipeline_mod, "generate", fake_gen("EDD is required for a Politically Exposed Person [1]."))
+    pipeline = RAGPipeline(FakeRetriever(), logger)
+    pipeline.answer("Is EDD required for a PEP?")
+    pipeline.answer("Is EDD required for a PEP?", mode="passages")
+    records = logger.read()
+    assert [r["mode"] for r in records] == ["answer", "passages"] and records[1]["citations"]
+    assert summarize(records)["cost_usd"]["per_answered_query"] == 0.0001             # not halved by the free one

@@ -132,6 +132,7 @@ def build_record(answer, principal, retrieved_ids: list[str], cache_hit: bool = 
         "user_id": principal.user_id if principal else None,
         "roles": sorted(principal.roles) if principal else [],
         "question": answer.question if settings.log_question_text else None,
+        "mode": answer.mode,
         "answer": answer.answer if keep_answer else None,
         # What the model wrote when an output check stopped it (PII-redacted).
         "withheld_answer": answer.withheld_answer if keep_answer else None,
@@ -171,7 +172,7 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     for r in records:
         if r.get("refused"):
             reasons[r.get("refusal_reason") or "unknown"] = reasons.get(r.get("refusal_reason") or "unknown", 0) + 1
-    answered = [r for r in records if not r.get("refused")]
+    answered = [r for r in records if not r.get("refused") and r.get("mode", "answer") == "answer"]
     return {
         "queries": len(records),
         "refusal_rate": round(sum(1 for r in records if r.get("refused")) / len(records), 3),

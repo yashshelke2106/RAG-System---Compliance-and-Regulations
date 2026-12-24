@@ -39,9 +39,11 @@ SCRIPT = {
     RECORDS: (["minimum of five years"], "CDD and EDD records are retained <img src=x> for <b>five years</b> [1]."),
     NO_CREDIT: (["minimum of five years"], None),
 }
+asked = []                          # the questions that reached the language model
 
 
 def write(question, _):
+    asked.append(question)
     if SCRIPT[question][1] is None:
         raise GenerationError("429 credit_balance_exhausted", "credit")
     return GenerationResult(SCRIPT[question][1], Usage("fake", 100, 20, 0.0001))
@@ -50,6 +52,9 @@ def write(question, _):
 class Retriever:
     def __init__(self, index):
         self.index = index
+
+    def relevance(self, question, texts):
+        return [any(w in t for w in SCRIPT[question][0]) for t in texts]
 
     def retrieve(self, question, principal=None, **_):
         words, _ = SCRIPT.get(question, ((), ""))
@@ -70,6 +75,7 @@ def server(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(settings, "data_dir", PDFS)
         patch.setattr(settings, "llm_backend", "openai")
+        patch.setenv("OPENAI_API_KEY", "not-a-real-key")
         patch.setattr(pipeline_mod, "generate", write)
         patch.setitem(api.app.dependency_overrides, api.get_pipeline, lambda: pipeline)
         patch.setitem(api.app.dependency_overrides, api.get_limiter, lambda: RateLimiter(client=None, per_minute=1000))
@@ -157,6 +163,39 @@ def test_a_failed_question_says_what_to_do(open_page):
     ask(page, NO_CREDIT, "failed")
     assert "no credit left" in page.inner_text(".problem") and page.is_visible(".turn >> text=Ask again")
     assert page.get_attribute(".problem a", "href") == "https://platform.openai.com/settings/organization/billing"
+
+
+def test_one_question_both_ways(open_page):
+    page = open_page()
+    page.click("text=Passages only")
+    before = len(asked)
+    ask(page, EDD, "answered")
+    page.wait_for_selector(".marks i")
+    assert "senior management approval" in page.locator(".passages .said.on").all_inner_texts()[0]
+    assert page.locator(".passages li").count() == 2 and len(asked) == before             # nothing was written
+    page.click("text=Write an answer")
+    page.wait_for_selector(".answer .said.on")
+    page.click("text=Show the passages")
+    page.wait_for_selector(".passages .said.on")
+    page.click("text=Write an answer")
+    page.wait_for_selector(".answer .said.on")
+    assert asked[before:] == [EDD]                                                        # going back is free
+    page.reload()
+    page.wait_for_selector("#shelf li")
+    assert page.is_checked("#modes [value=passages]")
+
+
+def test_the_passages_are_there_when_no_answer_can_be_written(open_page, monkeypatch):
+    page = open_page()
+    ask(page, NO_CREDIT, "failed")
+    page.click("text=Show the passages")
+    page.wait_for_selector(".passages .said.on")
+    monkeypatch.delenv("OPENAI_API_KEY")
+    page.reload()
+    page.wait_for_selector("#modes [value=answer]:disabled")
+    assert "no API key" in page.inner_text("#mode-note")
+    ask(page, EDD, "answered")
+    assert page.is_visible(".passages") and page.locator("text=Write an answer").count() == 0
 
 
 def test_a_role_sees_only_its_own_documents_and_answers(open_page):

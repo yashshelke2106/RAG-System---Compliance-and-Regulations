@@ -57,7 +57,8 @@ HTTP = Histogram("crag_http_request_seconds", "HTTP request latency", ["method",
 
 
 def record_answer(ans, cache_hit: bool) -> None:
-    QUERIES.labels("refused" if ans.refused else "answered", ans.refusal_reason or "").inc()
+    QUERIES.labels("refused" if ans.refused else "answered" if ans.mode == "answer" else "passages",
+                   ans.refusal_reason or "").inc()
     CACHE.labels("hit" if cache_hit else "miss").inc()
     if cache_hit:
         return

@@ -92,9 +92,12 @@ class Usage:
 
 @dataclass
 class Answer:
+    """What a question gets: a written answer (mode "answer"), or only the passages closest to
+    it, in `citations`, with no language model involved (mode "passages")."""
     question: str
     answer: str
     refused: bool
+    mode: str = "answer"
     citations: list[Citation] = field(default_factory=list)
     top_score: float = 0.0
     refusal_reason: str | None = None       # low_retrieval_score | model_insufficient | uncited
@@ -109,7 +112,7 @@ class Answer:
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Answer:
         return cls(
-            question=d["question"], answer=d["answer"], refused=d["refused"],
+            question=d["question"], answer=d["answer"], refused=d["refused"], mode=d.get("mode", "answer"),
             citations=[Citation(**c) for c in d.get("citations", [])],
             top_score=d.get("top_score", 0.0), refusal_reason=d.get("refusal_reason"),
             request_id=d.get("request_id", ""),
@@ -123,6 +126,7 @@ class Answer:
         return {
             "request_id": self.request_id,
             "question": self.question,
+            "mode": self.mode,
             "answer": self.answer,
             "refused": self.refused,
             "refusal_reason": self.refusal_reason,

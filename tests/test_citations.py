@@ -1,6 +1,7 @@
 from src.rag.citations import (
     build_citations,
     filter_to_used,
+    passage_citations,
     split_sentences,
     strip_invalid_markers,
     support_score,
@@ -122,3 +123,18 @@ def test_quote_covers_the_uncited_sentence_before_the_marker():
         + "The bank shall also follow the instructions of the authority in this regard as issued from time to time. " * 2
     answer = "No. An Aadhaar number is not mandatory for KYC. However, a customer who wants a subsidy must provide it to the bank [1]."
     assert build_citations([_sc("§23", 28, text)], answer)[0].snippet.startswith("… Aadhaar number is not mandatory")
+
+
+def test_a_sentence_that_announces_a_list_brings_its_items_along():
+    text = ("42. Every branch keeps a register of accounts. A small account has the following limits: "
+            "(1) credits in a year stay under one lakh; (2) the balance stays under 50,000. The branch manager signs the form.")
+    asked = []
+
+    def relevance(question, parts):
+        asked.extend(parts)
+        return [5.0 if "following limits" in p else 1.0 if "register" in p else 0.0 for p in parts]
+    cite, = passage_citations("What are the limits?", [_sc("28", 36, text)], relevance)
+    assert cite.quote == "A small account has the following limits:"
+    assert cite.quotes == ["42. Every branch keeps a register of accounts.", cite.quote,
+                           "(1) credits in a year stay under one lakh;", "(2) the balance stays under 50,000."]
+    assert "42." not in asked and all(q in text for q in cite.quotes)          # the page viewer looks these words up
