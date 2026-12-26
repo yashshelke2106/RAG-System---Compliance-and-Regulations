@@ -7,6 +7,10 @@ scores live on different scales; RRF only needs the *rank* from each retriever.
 Access control is applied inside both retrievers (before fusion), so restricted
 chunks never enter the candidate pool. `mode` exists for ablation in eval:
 dense | bm25 | hybrid (RRF, no rerank) | hybrid_rerank (default).
+
+Two things help the small models along. The search also gets the documents' own words for
+what was asked (wording.py). And a rule often goes on in the next passage, which on its own
+looks like it has little to do with the question, so `read_on` adds it for the reader.
 """
 from __future__ import annotations
 
@@ -17,6 +21,7 @@ from .config import settings
 from .index import SearchIndex, get_index
 from .reranker import CrossEncoderReranker
 from .schemas import Chunk, ScoredChunk
+from .wording import search_terms, with_terms
 
 MODES = ("dense", "bm25", "hybrid", "hybrid_rerank")
 
@@ -55,6 +60,23 @@ class HybridRetriever:
         ask something waits for it (37 s on a laptop)."""
         found = self.index.dense("customer due diligence", 1, SYSTEM)
         self.reranker.rerank("customer due diligence", [c for c, _ in found], top_k=1)
+        self.index.words(SYSTEM)
+
+    def terms(self, question: str, principal: Principal | None = SYSTEM) -> list[str]:
+        """What `retrieve` searches for besides the question itself."""
+        return search_terms(question, self.index.words(principal))
+
+    def read_on(self, scored: list[ScoredChunk], principal: Principal | None = SYSTEM) -> list[ScoredChunk]:
+        """The passages, each of the first `read_next_k` followed by the one that comes after it."""
+        after = self.index.following([s.chunk for s in scored[:settings.read_next_k]], principal)
+        there = {s.chunk.chunk_id for s in scored}
+        out = []
+        for s in scored:
+            out.append(s)
+            following = after.get(s.chunk.chunk_id)
+            if following is not None and following.chunk_id not in there:
+                out.append(ScoredChunk(following, s.score, {"stage": "read_on"}))
+        return out
 
     def relevance(self, question: str, texts: list[str]) -> list[float]:
         """How well each text answers the question; only the order means anything."""
@@ -67,11 +89,13 @@ class HybridRetriever:
         principal: Principal | None = SYSTEM,
         mode: str = "hybrid_rerank",
         tracer=None,
+        terms: list[str] | None = None,
     ) -> list[ScoredChunk]:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
         top_k = top_k or settings.rerank_top_k
         stage = tracer.stage if tracer else (lambda _n: nullcontext())
+        query = with_terms(query, self.terms(query, principal) if terms is None else terms)
 
         dense, lexical = [], []
         if mode != "bm25":

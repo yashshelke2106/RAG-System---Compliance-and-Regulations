@@ -13,6 +13,11 @@ NO_BANK = ("Prohibition of SAR Disclosure No bank, and no director, officer, emp
 OTP = ("However, if the customer does not have their own mobile number, the bank may use the mobile number of their family / "
        "relatives / known persons for this purpose and shall clearly mention it in the CAF. The mobile number of the "
        "authorised officer registered with the bank shall not be used for customer signature.")
+TIP_OFF = ("Where the bank forms a suspicion of money laundering, and it reasonably believes that performing the CDD process will "
+           "tip-off the customer, it shall not pursue the CDD process, and instead file an STR with FIU-IND.")
+OFAC = "Prohibit or reject unlicensed trade and financial transactions with specified countries, entities, and individuals."
+DE_MINIMIS = ("Countries may also adopt a de minimis threshold (no higher than USD/EUR 1 000), for domestic payments or value "
+              "transfers.")
 REVERSED = [
     ("Banks must not open anonymous accounts.", "Banks must open anonymous accounts."),
     ("A bank may disclose the SAR to FinCEN.", "A bank must not disclose the SAR to FinCEN."),
@@ -24,6 +29,9 @@ REVERSED = [
     (NO_BANK, "A bank may notify the person involved in the transaction that the transaction has been reported."),
     ("It should be required not to open the account or perform the transaction.",
      "It should open the account and perform the transaction."),
+    (TIP_OFF, "If the bank suspects money laundering and CDD would tip off the customer, it shall pursue the CDD process."),
+    (OFAC, "Banks may accept unlicensed trade and financial transactions with specified countries, entities, and individuals."),
+    (DE_MINIMIS, "Countries must not adopt a de minimis threshold for domestic payments or value transfers."),
 ]
 FAITHFUL = [
     (P, "Banks must not notify the customer."),
@@ -33,6 +41,15 @@ FAITHFUL = [
     ("A bank may be required to file a CTR.", "A bank must file a CTR."),
     ("The customer shall not be required to furnish an additional OVD.",
      "The customer need not furnish an additional OVD."),
+    # Four correct answers that the v0.8 run withheld
+    (TIP_OFF, "If the bank suspects money laundering and reasonably believes CDD would tip off the customer, it shall not "
+              "pursue CDD and shall instead file an STR with FIU-IND."),
+    (OFAC, "Banks must comply with OFAC regulations, including by blocking accounts, and prohibiting or rejecting unlicensed "
+           "trade and financial transactions with specified countries, entities, and individuals."),
+    (DE_MINIMIS, "Countries may set a de minimis threshold for domestic payments or value transfers, but it cannot exceed "
+                 "USD/EUR 1,000."),
+    ("Now each layer contributes directly to the output, so propagating gradients through many layers is not mandatory.",
+     "Each layer affects the output directly; this reduces the need to propagate gradients through many layers."),
     # Three correct answers the first full v0.5 run withheld, and the FATF wording their fix ran into
     (NO_BANK, "No. A bank may not notify any person involved in the transaction that it was reported, and a SAR is confidential."),
     ("Identification of information required to be obtained (including name, address, taxpayer identification number (TIN), "

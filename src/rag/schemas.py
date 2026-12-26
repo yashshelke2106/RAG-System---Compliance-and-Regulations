@@ -107,6 +107,7 @@ class Answer:
     usage: Usage = field(default_factory=Usage)
     latency_ms: dict[str, float] = field(default_factory=dict)
     guardrails: list[str] = field(default_factory=list)   # checks that fired (blocked or not)
+    searched_also: list[str] = field(default_factory=list)   # words added to the search (wording.py)
     withheld_answer: str | None = None      # audit only: never returned to the caller or cached
 
     @classmethod
@@ -119,7 +120,7 @@ class Answer:
             citation_report=CitationReport(**d["citation_report"]) if d.get("citation_report") else None,
             outline=d.get("outline", []),
             usage=Usage(**d.get("usage", {})), latency_ms=d.get("latency_ms", {}),
-            guardrails=d.get("guardrails", []),
+            guardrails=d.get("guardrails", []), searched_also=d.get("searched_also", []),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -137,4 +138,5 @@ class Answer:
             "usage": asdict(self.usage),
             "latency_ms": self.latency_ms,
             "guardrails": self.guardrails,
+            "searched_also": self.searched_also,
         }

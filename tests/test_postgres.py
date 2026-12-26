@@ -42,7 +42,7 @@ def index():
     with psycopg.connect(URL, autocommit=True) as c:
         c.execute("DROP TABLE IF EXISTS audit_log, chunks, documents, schema_migrations CASCADE")
     assert migrate(URL, dim=DIM) == ["001_init.sql", "002_page_end.sql",
-                                       "003_index_fingerprint.sql", "004_titles.sql"]
+                                       "003_index_fingerprint.sql", "004_titles.sql", "005_seq.sql"]
     assert migrate(URL, dim=DIM) == []          # idempotent
     pool = ConnectionPool(URL, configure=lambda c: (register_vector(c), c.commit()), open=True)
     yield PgIndex(pool=pool, embed_texts=fake_embed, embed_query=lambda q: fake_embed([q])[0])
@@ -188,3 +188,29 @@ def test_pdf_with_control_characters_can_be_ingested(index, data_dir, monkeypatc
     r = index.sync(data_dir)
     assert sorted(r.added + r.updated) == sorted(p.name for p in data_dir.glob("*.pdf")) and not r.unchanged
     assert index.n_chunks() > 0
+
+
+def test_the_next_passage_and_the_words_follow_the_acl(index, monkeypatch, tmp_path):
+    from src.rag.index import LocalIndex
+    from src.rag.pg_store import _COLS, _row_to_chunk
+
+    acl = tmp_path / "acl.json"
+    acl.write_text('{"documents": {"default": ["*"], "AML-Policy.pdf": ["aml_analyst"]}}')
+    monkeypatch.setattr(settings, "acl_file", acl)
+    monkeypatch.setattr(settings, "chunk_size", 200)                 # so that sections take several passages
+    monkeypatch.setattr(settings, "chunk_overlap", 30)
+    index.sync(ROOT / "tests" / "fixtures" / "sample_pdfs", prune=True)
+    with index.pool.connection() as conn:
+        chunks = [_row_to_chunk(r) for r in conn.execute(f"SELECT {_COLS} FROM chunks ORDER BY doc_id, seq")]
+
+    class Stored:                                   # the same passages in a local index
+        pass
+    Stored.chunks = chunks
+    local = LocalIndex(faiss_store=object(), bm25_store=Stored)
+    officer = Principal("p", frozenset({"privacy_officer"}))
+    for reader in (SYSTEM, officer, None):
+        got, want = index.following(chunks, reader), local.following(chunks, reader)
+        assert {k: c.chunk_id for k, c in got.items()} == {k: c.chunk_id for k, c in want.items()}
+        assert index.words(reader) == local.words(reader)
+    assert index.following(chunks, SYSTEM).keys() > index.following(chunks, officer).keys()
+    assert not index.words(None) and len(index.words(officer)) < len(index.words(SYSTEM))

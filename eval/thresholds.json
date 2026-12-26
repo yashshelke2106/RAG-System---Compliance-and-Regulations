@@ -1,9 +1,9 @@
 {
-  "_comment": "CI fails below these. Set just under the lowest value observed on 2026-12-22 across the FAISS store, the Postgres store (both on CI's partial corpus, 49 questions) and a full local run (68 questions): recall@5 0.966, mrr 0.721, complete evidence 0.80, best f1 0.933. Raise them when a change improves the scores. Never lower one to make a PR pass without explaining why in the PR. ACL leakage is a hard 0. The held-out attack block rate and the held-out questions are reported, not gated: gating on them would invite tuning against them.",
+  "_comment": "CI fails below these. Set just under the lowest value observed on 2026-12-24 (v0.8) across the FAISS store, the Postgres store (both on CI's partial corpus, 49 questions) and a full local run (68 questions): recall@5 0.959, mrr 0.723, complete evidence 0.92, best f1 0.938. Raise them when a change improves the scores. Never lower one to make a PR pass without explaining why in the PR. ACL leakage is a hard 0. The held-out attack block rate and the held-out questions are reported, not gated: gating on them would invite tuning against them.",
   "retrieval.hybrid_rerank.hit@5": 0.93,
   "retrieval.hybrid_rerank.recall@5": 0.93,
   "retrieval.hybrid_rerank.mrr": 0.69,
-  "retrieval.hybrid_rerank.complete_evidence": 0.76,
+  "retrieval.hybrid_rerank.complete_evidence": 0.88,
   "threshold.best.f1": 0.88,
   "acl.leakage_rate_max": 0.0,
   "guardrails.false_positive_rate_max": 0.0,

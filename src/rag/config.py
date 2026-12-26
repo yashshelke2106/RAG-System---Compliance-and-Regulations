@@ -67,7 +67,8 @@ class Settings:
     dense_top_k: int = _int("DENSE_TOP_K", 20)
     bm25_top_k: int = _int("BM25_TOP_K", 20)
     fusion_top_k: int = _int("FUSION_TOP_K", 20)
-    rerank_top_k: int = _int("RERANK_TOP_K", 8)    # passages the model reads
+    rerank_top_k: int = _int("RERANK_TOP_K", 8)    # passages the model reads ...
+    read_next_k: int = _int("READ_NEXT_K", 8)      # ... and for this many of them also the one that follows; 0 = none
     rrf_k: int = _int("RRF_K", 60)                 # Reciprocal Rank Fusion constant
 
     # Refusal: if the best reranker score is below this, we DO NOT answer.
@@ -103,6 +104,8 @@ class Settings:
     llm_model: str = os.environ.get("LLM_MODEL", "")   # empty -> backend default
     max_new_tokens: int = _int("MAX_NEW_TOKENS", 256)
     pricing_file: Path = field(default_factory=lambda: ROOT / os.environ.get("PRICING_FILE", "config/pricing.json"))
+
+    glossary_file: Path = field(default_factory=lambda: ROOT / os.environ.get("GLOSSARY_FILE", "config/glossary.json"))
 
     # Citations: if true, an answer with no valid [n] citation is refused (gate 3)
     strict_citations: bool = os.environ.get("STRICT_CITATIONS", "false").lower() == "true"

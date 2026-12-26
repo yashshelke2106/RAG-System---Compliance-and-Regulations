@@ -23,6 +23,7 @@ import numpy as np
 from .access import Principal, load_acl, roles_for_doc
 from .config import settings
 from .schemas import Chunk
+from .wording import DocumentWords
 
 log = logging.getLogger(__name__)
 
@@ -75,6 +76,7 @@ class PgIndex:
             embed_texts = embed_texts or embeddings.embed_texts
             embed_query = embed_query or embeddings.embed_query
         self._embed_texts, self._embed_query = embed_texts, embed_query
+        self._words: tuple[str, DocumentWords] | None = None       # and the index version they belong to
 
     # ---- search ------------------------------------------------------------
     def dense(self, query, top_k, principal):
@@ -97,6 +99,25 @@ class PgIndex:
         with self.pool.connection() as conn:
             rows = conn.execute(sql, [tsq, *params, top_k]).fetchall()
         return [(_row_to_chunk(r), float(r[10])) for r in rows]
+
+    def following(self, chunks, principal):
+        """chunk_id -> the passage after it, where the same section goes on."""
+        where, params = _acl_clause(principal)
+        sql = (f"SELECT {', '.join('n.' + c for c in _COLS.split(', '))}, c.chunk_id "
+               f"FROM chunks c JOIN (SELECT * FROM chunks WHERE {where}) n "
+               "ON (n.doc_id, n.seq, n.section, n.heading) = (c.doc_id, c.seq + 1, c.section, c.heading) "
+               "WHERE c.chunk_id = ANY(%s)")
+        with self.pool.connection() as conn:
+            rows = conn.execute(sql, [*params, [c.chunk_id for c in chunks]]).fetchall()
+        return {r[10]: _row_to_chunk(r) for r in rows}
+
+    def words(self, principal):
+        version = self.version()
+        if self._words is None or self._words[0] != version:
+            with self.pool.connection() as conn:
+                rows = conn.execute(f"SELECT {_COLS} FROM chunks").fetchall()
+            self._words = version, DocumentWords.of(map(_row_to_chunk, rows))
+        return self._words[1].for_reader(principal)
 
     def n_chunks(self) -> int:
         with self.pool.connection() as conn:
@@ -186,10 +207,11 @@ class PgIndex:
                 with conn.cursor() as cur:
                     cur.executemany(
                         "INSERT INTO chunks (chunk_id, doc_id, doc_title, section, heading, page, page_end, "
-                        "page_offset, text, allowed_roles, embedding) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                        "page_offset, text, allowed_roles, embedding, seq) "
+                        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                         [(c.chunk_id, c.doc_id, c.doc_title, c.section, c.heading, c.page, c.page_end or c.page,
-                          c.page_offset, c.text, roles, np.asarray(v, dtype="float32"))
-                         for c, v in zip(chunks, vecs)])
+                          c.page_offset, c.text, roles, np.asarray(v, dtype="float32"), i)
+                         for i, (c, v) in enumerate(zip(chunks, vecs))])
             (report.updated if old else report.added).append(doc_id)
             log.info("ingested %s v%d (%d chunks)", doc_id, version, len(chunks))
 

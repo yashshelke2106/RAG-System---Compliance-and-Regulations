@@ -12,11 +12,11 @@ from .config import settings
 from .schemas import Chunk
 
 _BM25_FILE = "bm25.pkl"
-_TOKEN_RE = re.compile(r"[A-Za-z0-9§\.]+")
+_TOKEN_RE = re.compile(r"[a-z0-9§]+(?:\.[a-z0-9]+)*")       # "10.5" is one word, but "customer." is "customer"
 
 
 def tokenize(text: str) -> list[str]:
-    return [t.lower() for t in _TOKEN_RE.findall(text)]
+    return _TOKEN_RE.findall(text.lower())
 
 
 class BM25Store:
@@ -35,7 +35,7 @@ class BM25Store:
         index_dir = Path(index_dir) if index_dir else settings.index_dir
         index_dir.mkdir(parents=True, exist_ok=True)
         with open(index_dir / _BM25_FILE, "wb") as f:
-            pickle.dump({"bm25": self.bm25, "chunks": self.chunks}, f)
+            pickle.dump({"bm25": self.bm25, "chunks": self.chunks, "words": _TOKEN_RE.pattern}, f)
 
     @classmethod
     def load(cls, index_dir: Path | None = None) -> BM25Store:
@@ -46,7 +46,9 @@ class BM25Store:
         with open(path, "rb") as f:
             data = pickle.load(f)
         store = cls()
-        store.bm25 = data["bm25"]
+        if data.get("words") != _TOKEN_RE.pattern:      # saved by a version that split words differently
+            store.build(data["chunks"])                 # takes about a second
+        store.bm25 = store.bm25 or data["bm25"]
         store.chunks = data["chunks"]
         return store
 

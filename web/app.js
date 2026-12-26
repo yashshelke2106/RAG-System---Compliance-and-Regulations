@@ -327,6 +327,9 @@ function draw(turn) {
   if (reply?.guardrails.includes("pii") && reply.question !== turn.question) {
     parts.push(el("p", { className: "doubt" }, `Personal data was taken out before the search. The app read: “${reply.question}”`));
   }
+  if (reply?.searched_also.length) {
+    parts.push(el("p", { className: "hint" }, `Also searched for: ${reply.searched_also.join(", ")}`));
+  }
   if (state === "refused") {
     const [what, why, then] = REFUSALS[reply.refusal_reason] || ["This wasn't answered.", reply.answer, ""];
     parts.push(el("div", { className: "refusal" }, el("p", {}, el("strong", {}, what)), el("p", {}, `${why} ${then}`)),
