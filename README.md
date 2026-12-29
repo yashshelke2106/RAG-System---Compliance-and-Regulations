@@ -368,5 +368,3 @@ All settings are environment variables. See `.env.example` for the full annotate
 ├── web/                       # the page at "/": index.html, app.css, app.js; fonts/ (Anek Latin, SIL Open Font License)
 └── tests/                     # 228 unit, 11 Postgres and 9 browser tests; fixtures/sample_pdfs
 ```
-
-> `Compliance-RAG-Codebase-Explained.pdf` describes v0.1 and is out of date.
